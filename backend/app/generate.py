@@ -26,7 +26,13 @@ Answer checking, at every difficulty level:
   - The program must compute the result from the code in the question, never just print a constant.
   - expected_stdout: exactly what the program prints. Ask for ONE exact value or one line of output, and
     make the answer state that exact output.
-  - Avoid undefined behaviour in C (e.g. signed overflow): the sandbox runs real gcc.
+  - The program's output must be deterministic: avoid undefined behaviour in C (signed overflow, shifts
+    by >= the type width, uninitialized reads, out-of-bounds access), and never print addresses or
+    pointer values (they change every run). Print each value with its matching printf format
+    (%d int, %ld long, %u/%lu unsigned, %#lx hex).
+  - If the answer is code (fill-in C, reconstructed C) or an explanation, the verify program must run
+    that code on concrete inputs, and the answer must end with the value it prints,
+    e.g. "... so f(3, 5) returns 23."
 - For a conceptual question that cannot be run, set verify to null."""
 
 # The one place difficulty is defined: label/description feed GET /difficulties, guidance feeds the prompt.
@@ -35,18 +41,21 @@ LEVELS: dict[Difficulty, dict[str, str]] = {
         "label": "Standard",
         "description": "Same difficulty and length as your past exam.",
         "guidance": (
-            "Match the past exam: test one concept from the topic, keep the C or assembly about as long as "
-            "the past exam's (roughly 5-15 lines), and use ordinary inputs without tricky edge cases."),
+            "Exam level: test one concept from the topic in the requested format, with C or assembly of roughly "
+            "5-15 lines, ordinary inputs and no tricky edge cases: the kind of question a prepared student "
+            "answers in a few minutes."),
     },
     "hard": {
         "label": "Hard",
         "description": "Multi-step questions that combine two concepts, with longer traces and edge cases.",
         "guidance": (
-            "Harder than the past exam: make it multi-step and combine two concepts from the topic, e.g. a loop "
-            "that walks an array with pointer arithmetic, or reconstructing a switch's case labels from its jump "
-            "table. Use longer code or traces (roughly 15-30 lines), and include at least one of: signed vs "
-            "unsigned comparison (jl vs jb, setg vs seta), sign or zero extension (movs/movz, cltq), or a larger "
-            "stack frame with several saved registers and locals to locate by offset from %rsp."),
+            "Harder than a standard exam question: make it multi-step and combine two concepts from the topic, "
+            "e.g. a loop that walks an array with pointer arithmetic, or reconstructing a switch's case labels "
+            "from its jump table. Use longer code or traces (roughly 15-30 lines), and include at least one of: "
+            "signed vs unsigned comparison (jl vs jb, setg vs seta), sign or zero extension (movsbl/movzbl, "
+            "cltq), or a larger stack frame with several saved registers and locals whose offsets from %rsp the "
+            "student must work out (ask for the offsets or for the value the function computes, never for an "
+            "absolute address)."),
     },
     "challenge": {
         "label": "Challenge",
@@ -55,8 +64,10 @@ LEVELS: dict[Difficulty, dict[str, str]] = {
             "Hardest level: build the question around an adversarial case, such as two's-complement overflow or "
             "unsigned wraparound (in the assembly, or via unsigned types in C), conditional moves (cmov) that "
             "compute both branches, reverse-engineering gcc -O2 style assembly (lea arithmetic, strength-reduced "
-            "multiplies, rotated loops) back into C, or nested loops and switches. It must still be solvable by "
-            "hand in normal exam time (about 10 minutes) and have a single checkable output."),
+            "multiplies, rotated loops) back into C, or nested loops and switches. When the student reconstructs C, "
+            "also ask what the function returns for one given input, so the answer has a single checkable value. "
+            "Make it hard through the reasoning, not the length (at most about 30 lines); it must be solvable by "
+            "hand in about 10 minutes."),
     },
 }
 

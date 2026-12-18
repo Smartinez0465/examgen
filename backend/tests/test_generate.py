@@ -184,3 +184,9 @@ def test_user_prompt_order_and_retry_keeps_guidance():
     parts = ["asm_to_c", LEVELS["challenge"]["guidance"], "3.6.8 Switch Statements", "Course material:"]
     assert [first.index(p) for p in parts] == sorted(first.index(p) for p in parts)
     assert retry.startswith(first) and "mismatch" in retry[len(first):]
+
+
+def test_prompt_text_requires_determinism_and_has_no_past_exam_anchor():
+    from app.generate import LEVELS, SYSTEM
+    assert "deterministic" in SYSTEM and "never print addresses" in SYSTEM
+    assert not any("past exam" in v["guidance"] for v in LEVELS.values())
