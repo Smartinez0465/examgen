@@ -1,4 +1,4 @@
-import type { Badge as BadgeKind, Exam, GradeResult } from "../api";
+import { levelLabel, type Badge as BadgeKind, type Exam, type GradeResult } from "../api";
 
 const BADGES: Record<BadgeKind, { label: string; color: string }> = {
   verified: { label: "Verified", color: "#2e7d32" },
@@ -19,6 +19,7 @@ export default function Key({ exam, result, onNext }: { exam: Exam; result: Grad
   return (
     <section>
       <h2>Answer key</h2>
+      <p>Difficulty: {levelLabel(exam.difficulty)}</p>
       <p>Score: <strong>{`${result.score}/${result.total}`}</strong></p>
       {exam.questions.map((q) => (
         <div key={q.id} className="q">

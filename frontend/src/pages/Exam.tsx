@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getKey, gradeExam, type Exam as ExamT, type GradeResult } from "../api";
+import { getKey, gradeExam, levelLabel, type Exam as ExamT, type GradeResult } from "../api";
 
 export default function Exam({ exam, onDone }: { exam: ExamT; onDone: (key: ExamT, r: GradeResult) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -19,7 +19,7 @@ export default function Exam({ exam, onDone }: { exam: ExamT; onDone: (key: Exam
 
   return (
     <section>
-      <h2>Exam</h2>
+      <h2>Exam <small>({levelLabel(exam.difficulty)})</small></h2>
       {exam.questions.map((q) => (
         <div key={q.id} className="q">
           <h3>{q.id} ({q.points} pts) <small>§{q.source_section}</small></h3>

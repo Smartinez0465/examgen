@@ -4,7 +4,11 @@ export interface Question {
   id: string; kind: string; points: number; prompt: string; answer: string;
   source_section: string; verify: VerifySpec | null; badge: Badge;
 }
-export interface Exam { id: string; course_id: string; questions: Question[] }
+export type Difficulty = "standard" | "hard" | "challenge";
+export interface DifficultyInfo { id: Difficulty; label: string; description: string }
+export interface Exam { id: string; course_id: string; questions: Question[]; difficulty: Difficulty }
+// ids are just lowercase labels ("hard" -> "Hard"), so no fetch needed to display them
+export const levelLabel = (d: string) => d.charAt(0).toUpperCase() + d.slice(1);
 export interface QuestionSlot { kind: string; points: number; description: string }
 export interface StyleProfile { slots: QuestionSlot[] }
 export interface Topic { id: string; title: string }
@@ -40,8 +44,9 @@ export function uploadPastExam(course: string, file: File) {
   return call<StyleProfile>(`/courses/${course}/past-exam`, { method: "POST", body: f });
 }
 export const getTopics = (course: string) => call<Topic[]>(`/courses/${course}/topics`);
-export const createExam = (course: string, topic_ids: string[], num_questions: number) =>
-  call<Exam>(`/courses/${course}/exams`, json({ topic_ids, num_questions }));
+export const getDifficulties = () => call<DifficultyInfo[]>("/difficulties");
+export const createExam = (course: string, topic_ids: string[], num_questions: number, difficulty: Difficulty) =>
+  call<Exam>(`/courses/${course}/exams`, json({ topic_ids, num_questions, difficulty }));
 export const getKey = (examId: string) => call<Exam>(`/exams/${examId}/key`);
 export const gradeExam = (examId: string, answers: Record<string, string>) =>
   call<GradeResult>(`/exams/${examId}/grade`, json({ answers }));

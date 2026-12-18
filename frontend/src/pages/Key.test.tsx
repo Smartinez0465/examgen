@@ -8,7 +8,7 @@ const q = (id: string, badge: Question["badge"]): Question => ({
   source_section: "3.6.8", verify: null, badge,
 });
 const exam: Exam = {
-  id: "e1", course_id: "cs350",
+  id: "e1", course_id: "cs350", difficulty: "hard",
   questions: [q("q1", "verified"), q("q2", "unverified"), q("q3", "rejected")],
 };
 
@@ -21,4 +21,9 @@ test("renders one distinctly colored badge per status and the score", () => {
   expect(screen.getByText("Unverified")).toHaveStyle({ background: "#757575" });
   expect(screen.getByText("Rejected")).toHaveStyle({ background: "#c62828" });
   expect(screen.getByText("2/4")).toBeInTheDocument();
+});
+
+test("shows the exam's difficulty", () => {
+  render(<Key exam={exam} result={{ score: 2, total: 4, review: [] }} onNext={() => {}} />);
+  expect(screen.getByText(/Difficulty:/)).toHaveTextContent("Difficulty: Hard");
 });
