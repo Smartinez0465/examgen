@@ -43,6 +43,8 @@ a custom image). That is fiddly; use the VPS path instead.
 ```bash
 fly launch --no-deploy --copy-config
 fly volumes create examgen_data --size 1
-fly secrets set ANTHROPIC_API_KEY=sk-... LLM_PROVIDER=anthropic
+# create examgen.env exactly as in section 1 (mode 600, key entered without echo), then:
+fly secrets import < examgen.env
+fly secrets set LLM_PROVIDER=anthropic   # not a secret, fine on the command line
 fly deploy
 ```
