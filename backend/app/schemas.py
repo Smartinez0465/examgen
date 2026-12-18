@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -6,3 +8,37 @@ class Section(BaseModel):
     title: str   # e.g. "Switch Statements"
     text: str    # body text under the heading
     page: int    # page number where the heading appears
+
+
+class VerifySpec(BaseModel):
+    language: Literal["c", "asm"]
+    source: str
+    stdin: str = ""
+    expected_stdout: str
+
+
+class Question(BaseModel):
+    id: str
+    kind: str
+    points: int
+    prompt: str
+    answer: str
+    source_section: str
+    verify: VerifySpec | None = None
+    badge: Literal["verified", "unverified", "rejected"] = "unverified"
+
+
+class QuestionSlot(BaseModel):
+    kind: str
+    points: int
+    description: str
+
+
+class StyleProfile(BaseModel):
+    slots: list[QuestionSlot]
+
+
+class Exam(BaseModel):
+    id: str
+    course_id: str
+    questions: list[Question]

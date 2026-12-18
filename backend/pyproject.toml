@@ -2,10 +2,11 @@
 name = "examgen"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2", "pymupdf", "pytesseract", "pillow", "chromadb", "tokenizers<1"]
+dependencies = ["pydantic>=2", "pymupdf", "pytesseract", "pillow", "chromadb", "tokenizers<1", "anthropic"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+openai = ["openai"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -13,3 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["app"]
+
+[tool.pytest.ini_options]
+markers = ["docker: needs a running Docker daemon"]
+addopts = '-m "not docker"'

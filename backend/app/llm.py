@@ -1,0 +1,98 @@
+import json
+import os
+import re
+from abc import ABC, abstractmethod
+from typing import TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMError(Exception):
+    pass
+
+
+def _strip_fences(text: str) -> str:
+    m = re.match(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", text, re.DOTALL)
+    return m.group(1) if m else text.strip()
+
+
+class BaseLLM(ABC):
+    @abstractmethod
+    def _raw(self, system: str, user: str) -> str: ...
+
+    def complete_json(self, system: str, user: str, schema: type[T]) -> T:
+        system = (
+            f"{system}\n\nReply with only a JSON object matching this JSON schema, "
+            f"no prose:\n{json.dumps(schema.model_json_schema())}"
+        )
+        prompt = user
+        for attempt in range(2):
+            reply = self._raw(system, prompt)
+            try:
+                return schema.model_validate_json(_strip_fences(reply))
+            except (ValidationError, ValueError) as e:
+                if attempt == 1:
+                    raise LLMError(f"invalid reply after retry: {e}") from e
+                prompt = (
+                    f"{user}\n\nYour previous reply was invalid:\n{e}\n"
+                    "Reply again with only a valid JSON object."
+                )
+        raise AssertionError("unreachable")
+
+
+class FakeLLM(BaseLLM):
+    def __init__(self, responses: list[str]):
+        self.responses = list(responses)
+        self.calls: list[tuple[str, str]] = []
+
+    def _raw(self, system: str, user: str) -> str:
+        self.calls.append((system, user))
+        if not self.responses:
+            raise LLMError("FakeLLM ran out of responses")
+        return self.responses.pop(0)
+
+
+class AnthropicLLM(BaseLLM):
+    def __init__(self):
+        import anthropic
+
+        self.client = anthropic.Anthropic()
+        self.model = os.environ.get("LLM_MODEL", "claude-opus-5-5")
+
+    def _raw(self, system: str, user: str) -> str:
+        resp = self.client.beta.messages.create(
+            model=self.model, max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            output_config={"effort": "medium"},
+            system=system, messages=[{"role": "user", "content": user}],
+        )
+        if resp.stop_reason == "refusal":
+            raise LLMError("model refused the request")
+        return "".join(b.text for b in resp.content if b.type == "text")
+
+
+class OpenAILLM(BaseLLM):
+    def __init__(self):
+        import openai
+
+        self.client = openai.OpenAI()
+        self.model = os.environ.get("LLM_MODEL", "gpt-5")
+
+    def _raw(self, system: str, user: str) -> str:
+        resp = self.client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            response_format={"type": "json_object"},
+        )
+        return resp.choices[0].message.content
+
+
+def get_llm() -> BaseLLM:
+    provider = os.environ.get("LLM_PROVIDER", "anthropic")
+    if provider == "anthropic":
+        return AnthropicLLM()
+    if provider == "openai":
+        return OpenAILLM()
+    raise ValueError(f"unknown LLM_PROVIDER: {provider!r}")
