@@ -2,7 +2,7 @@ import json
 import os
 import re
 from abc import ABC, abstractmethod
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -11,6 +11,10 @@ T = TypeVar("T", bound=BaseModel)
 
 class LLMError(Exception):
     pass
+
+
+class LLM(Protocol):
+    def complete_json(self, system: str, user: str, schema: type[T]) -> T: ...
 
 
 def _strip_fences(text: str) -> str:
@@ -86,10 +90,10 @@ class OpenAILLM(BaseLLM):
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             response_format={"type": "json_object"},
         )
-        return resp.choices[0].message.content
+        return resp.choices[0].message.content or ""
 
 
-def get_llm() -> BaseLLM:
+def get_llm() -> LLM:
     provider = os.environ.get("LLM_PROVIDER", "anthropic")
     if provider == "anthropic":
         return AnthropicLLM()
