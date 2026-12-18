@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 from pathlib import Path
 
 import chromadb
@@ -23,11 +24,14 @@ def _to_section(meta: dict, text: str) -> Section:
 def index_sections(course_id: str, sections: list[Section]) -> None:
     if not sections:
         return
-    _collection(course_id).upsert(
-        ids=[s.id for s in sections],
+    col = _collection(course_id)
+    start = col.count()   # keeps "order" increasing across uploads
+    # Section ids repeat (textbook + slides, or a heading id seen twice), so each chunk gets its own doc id
+    col.add(
+        ids=[f"{s.id}#{uuid.uuid4().hex}" for s in sections],
         documents=[s.text for s in sections],
         metadatas=[
-            {"id": s.id, "title": s.title, "page": s.page, "order": i}
+            {"id": s.id, "title": s.title, "page": s.page, "order": start + i}
             for i, s in enumerate(sections)
         ],
     )
@@ -43,4 +47,12 @@ def search(course_id: str, query: str, k: int = 4) -> list[Section]:
 
 def list_topics(course_id: str) -> list[Section]:
     metas = _collection(course_id).get(include=["metadatas"])["metadatas"]
-    return [_to_section(m, "") for m in sorted(metas, key=lambda m: m["order"])]
+    first: dict[str, Section] = {}   # each section id once, at its first occurrence
+    for m in sorted(metas, key=lambda m: m["order"]):
+        first.setdefault(m["id"], _to_section(m, ""))
+    return list(first.values())
+
+
+def all_text(course_id: str) -> list[str]:
+    """Every indexed chunk's text, for the no-copying check."""
+    return _collection(course_id).get(include=["documents"])["documents"]

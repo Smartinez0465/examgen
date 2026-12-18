@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from app import store
-from app.generate import generate_exam, shares_long_run
+from app.generate import answer_states_output, generate_exam, shares_long_run
 from app.ingest import extract_sections
 from app.llm import FakeLLM
 from app.schemas import Question, QuestionSlot, Section, StyleProfile, VerifyResult, VerifySpec
@@ -18,8 +18,8 @@ def course(tmp_path, monkeypatch):
     store.index_sections("cs350", extract_sections(FIXTURE))
 
 
-def q(prompt="What does this switch print for x = 2?", answer="7", verify=True) -> str:
-    spec = VerifySpec(language="c", source="int main(){puts(\"7\");}", expected_stdout="7") if verify else None
+def q(prompt="What does this switch print for x = 2?", answer="7", verify=True, expected="7") -> str:
+    spec = VerifySpec(language="c", source="int main(){puts(\"7\");}", expected_stdout=expected) if verify else None
     return Question(id="x", kind="k", points=1, prompt=prompt, answer=answer,
                     source_section="3.6.8", verify=spec).model_dump_json()
 
@@ -93,3 +93,54 @@ def test_shares_long_run():
     words = "one two three four five six seven eight nine ten eleven twelve".split()
     assert shares_long_run("Intro " + " ".join(words) + " end", "x " + " ".join(words).upper() + " y")
     assert not shares_long_run(" ".join(words[:11]), " ".join(words[:11]))
+
+
+def test_answer_phrased_around_expected_output_is_verified():
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], FakeLLM([q(answer="f(2) prints 7")]), StubVerifier([True]))
+    assert [x.badge for x in exam.questions] == ["verified"]
+
+
+def test_answer_expected_mismatch_regenerates():
+    # key says 16, program is checked against 15: must never reach "verified"
+    llm, verifier = FakeLLM([q(answer="16", expected="15"), q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert len(llm.calls) == 2
+    assert len(verifier.calls) == 1   # the mismatched attempt never reached the sandbox
+    assert "expected_stdout" in llm.calls[1][1]
+    assert [x.answer for x in exam.questions] == ["7"]
+
+
+def test_answer_expected_mismatch_twice_drops():
+    llm, verifier = FakeLLM([q(answer="16", expected="15"), q(answer="1", expected="15")]), StubVerifier([])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert exam.questions == []
+    assert len(llm.calls) == 2 and verifier.calls == []
+
+
+LONG = ("the quick brown fox jumps over the lazy dog while seven sleepy cats "
+        "watch from a sunny windowsill in the old farmhouse kitchen")
+
+
+def test_copy_from_unretrieved_section_is_rejected():
+    # 3.2 is outside the requested topic, so it is never in the retrieved context
+    store.index_sections("cs350", [Section(id="3.2", title="Program Encodings", text=LONG, page=9)])
+    copied = q(prompt="Consider: the quick brown fox jumps over the lazy dog while seven sleepy cats watch. Why?")
+    llm, verifier = FakeLLM([copied, q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert len(llm.calls) == 2 and len(verifier.calls) == 1
+    assert exam.questions[0].prompt == "What does this switch print for x = 2?"
+
+
+def test_copy_from_reference_text_is_rejected():
+    copied = q(answer="7, because the quick brown fox jumps over the lazy dog while seven sleepy cats")
+    llm, verifier = FakeLLM([copied, q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier, reference_texts=[LONG])
+    assert len(llm.calls) == 2 and len(verifier.calls) == 1
+    assert exam.questions[0].answer == "7"
+
+
+def test_answer_states_output():
+    assert answer_states_output("f(5) returns 16", "16\r\n")
+    assert answer_states_output("Output:  A  b", "a\nB")
+    assert not answer_states_output("16", "1")
+    assert not answer_states_output("anything", "  ")
