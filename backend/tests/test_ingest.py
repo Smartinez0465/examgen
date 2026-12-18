@@ -74,6 +74,23 @@ def test_rejected_line_on_next_page_stays_in_previous(tmp_path):
     assert "2.5 times faster" in secs[0].text
 
 
-def test_blank_title_does_not_crash(tmp_path):
-    from app.ingest import HEADING
-    assert extract_sections(_pdf(tmp_path, ["3.6 Real Heading", "body", "3.14   "]))[0].id == "3.6"
+def test_false_first_headings(tmp_path):
+    for bad in ("1.5 Times faster than before", "3.14 Seconds elapsed"):
+        secs = extract_sections(_pdf(tmp_path, [bad, "x", "3.6.7 Loops", "a", "3.6.8 Switch Statements", "b"]))
+        assert [s.id for s in secs] == ["3.6.7", "3.6.8"], bad
+
+
+def test_same_chapter_false_accept(tmp_path):
+    secs = extract_sections(_pdf(tmp_path, [
+        "3.6.7 Loops", "a", "3.10 Floating point is fun", "b", "3.6.8 Switch Statements", "c", "3.7 Procedures", "d"]))
+    assert [s.id for s in secs] == ["3.6.7", "3.6.8", "3.7"]
+
+
+def test_bare_number_line_is_not_heading(tmp_path):
+    secs = extract_sections(_pdf(tmp_path, ["3.6 Real Heading", "3.14", "Foo bar", "tail"]))
+    assert [s.id for s in secs] == ["3.6"]
+
+
+def test_title_filter():
+    from app.ingest import _is_title
+    assert not _is_title("") and not _is_title("times") and not _is_title("A" * 81) and _is_title("Loops")
