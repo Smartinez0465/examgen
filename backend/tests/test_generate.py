@@ -1,0 +1,95 @@
+from pathlib import Path
+
+import pytest
+
+from app import store
+from app.generate import generate_exam, shares_long_run
+from app.ingest import extract_sections
+from app.llm import FakeLLM
+from app.schemas import Question, QuestionSlot, Section, StyleProfile, VerifyResult, VerifySpec
+
+FIXTURE = Path(__file__).parent / "fixtures" / "ch3_sample.pdf"
+ONE_SLOT = StyleProfile(slots=[QuestionSlot(kind="asm_to_c", points=10, description="translate a switch")])
+
+
+@pytest.fixture(autouse=True)
+def course(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
+    store.index_sections("cs350", extract_sections(FIXTURE))
+
+
+def q(prompt="What does this switch print for x = 2?", answer="7", verify=True) -> str:
+    spec = VerifySpec(language="c", source="int main(){puts(\"7\");}", expected_stdout="7") if verify else None
+    return Question(id="x", kind="k", points=1, prompt=prompt, answer=answer,
+                    source_section="3.6.8", verify=spec).model_dump_json()
+
+
+class StubVerifier:
+    def __init__(self, results: list[bool]):
+        self.results = list(results)
+        self.calls: list[VerifySpec] = []
+
+    def __call__(self, spec: VerifySpec) -> VerifyResult:
+        self.calls.append(spec)
+        ok = self.results.pop(0)
+        return VerifyResult(ok=ok, stdout="7" if ok else "8", reason="" if ok else "mismatch")
+
+
+def test_passing_verify_is_verified():
+    llm, verifier = FakeLLM([q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert [x.badge for x in exam.questions] == ["verified"]
+    assert exam.questions[0].id == "q1"
+    assert exam.questions[0].kind == "asm_to_c" and exam.questions[0].points == 10
+    assert exam.course_id == "cs350"
+
+
+def test_failed_verify_regenerates_once():
+    llm, verifier = FakeLLM([q(), q()]), StubVerifier([False, True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert [x.badge for x in exam.questions] == ["verified"]
+    assert len(llm.calls) == 2
+    assert "mismatch" in llm.calls[1][1]   # the retry says why
+
+
+def test_two_failures_drop_the_question():
+    profile = StyleProfile(slots=ONE_SLOT.slots * 2)
+    llm, verifier = FakeLLM([q(), q(), q()]), StubVerifier([False, False, True])
+    exam = generate_exam("cs350", profile, ["3.6.8"], llm, verifier)
+    assert [x.id for x in exam.questions] == ["q1"]   # renumbered after the drop
+    assert [x.badge for x in exam.questions] == ["verified"]
+
+
+def test_no_verify_is_unverified():
+    llm, verifier = FakeLLM([q(verify=False)]), StubVerifier([])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert [x.badge for x in exam.questions] == ["unverified"]
+    assert verifier.calls == []
+
+
+def test_copied_question_is_regenerated():
+    long_text = ("When the number of cases is large and the values span a small range "
+                 "the compiler emits an indirect jump through a table of code addresses")
+    store.index_sections("cs350", [Section(id="3.6.8", title="Switch Statements", text=long_text, page=2)])
+    copied = q(prompt="Explain: the number of cases is large and the values span a small range the compiler emits what?")
+    llm, verifier = FakeLLM([copied, q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert len(llm.calls) == 2
+    assert len(verifier.calls) == 1   # the copied one never reached the sandbox
+    assert exam.questions[0].prompt == "What does this switch print for x = 2?"
+
+
+def test_topic_without_material_raises():
+    with pytest.raises(ValueError, match="no material for topic 3.10.4"):
+        generate_exam("cs350", ONE_SLOT, ["3.6.8", "3.10.4"], FakeLLM([]), StubVerifier([]))
+
+
+def test_parent_topic_matches_subsections():
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6"], FakeLLM([q()]), StubVerifier([True]))
+    assert exam.questions[0].source_section == "3.6.8"
+
+
+def test_shares_long_run():
+    words = "one two three four five six seven eight nine ten eleven twelve".split()
+    assert shares_long_run("Intro " + " ".join(words) + " end", "x " + " ".join(words).upper() + " y")
+    assert not shares_long_run(" ".join(words[:11]), " ".join(words[:11]))
