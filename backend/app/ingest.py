@@ -40,8 +40,16 @@ def extract_text(path: Path) -> str:
 
 def extract_sections(path: Path) -> list[Section]:
     sections: list[Section] = []
+    last: tuple[int, ...] | None = None  # id of the previous accepted heading
     for page_no, text in enumerate(_pages_text(Path(path)), start=1):
-        matches = list(HEADING.finditer(text))
+        matches = []
+        for m in HEADING.finditer(text):
+            title = m.group(2).strip()
+            sid = tuple(int(n) for n in m.group(1).split("."))
+            # Rejected matches are simply not split points, so they stay in the body
+            if title[0].isupper() and len(title) <= 80 and (last is None or sid > last):
+                matches.append(m)
+                last = sid
         # Text before the first heading on a page continues the previous section
         before = text[: matches[0].start()] if matches else text
         if sections and before.strip():
