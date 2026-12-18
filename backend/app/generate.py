@@ -34,9 +34,11 @@ def _norm(s: str) -> str:
 
 def answer_states_output(answer: str, expected_stdout: str) -> bool:
     """The Key's answer must contain what the program is checked against, as whole words
-    (so "f(5) returns 16" states "16", but "16" does not state "1")."""
+    (so "f(5) returns 16" states "16", but "16" does not state "1"). A sign, decimal point or
+    0x prefix in front, or a decimal digit after, means a different number: "-5", "3.5", "5.5"
+    and "0x10" do not state "5"/"10", while a sentence-ending "returns 5." still states "5"."""
     exp = _norm(expected_stdout)
-    return bool(exp) and re.search(rf"(?<!\w){re.escape(exp)}(?!\w)", _norm(answer)) is not None
+    return bool(exp) and re.search(rf"(?<![\w.+-]){re.escape(exp)}(?!\w|[.,]\d)", _norm(answer)) is not None
 
 
 def _in_topic(section_id: str, topic: str) -> bool:

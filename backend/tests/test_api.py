@@ -156,3 +156,15 @@ def test_question_copying_the_past_exam_is_rejected(env):
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
     assert r.status_code == 200 and len(state["llm"].calls) == 2
     assert r.json()["questions"][0]["prompt"] == "What does this switch print for x = 2?"
+
+
+def test_missing_tesseract_is_503(env, monkeypatch):
+    import pytesseract
+
+    from app import api
+    def no_ocr(path):
+        raise pytesseract.TesseractNotFoundError()
+    monkeypatch.setattr(api, "extract_sections", no_ocr)
+    client, _ = env
+    r = upload(client, "/courses/cs350/materials", name="slide.png", data=b"png")
+    assert r.status_code == 503 and r.json()["detail"] == "OCR unavailable: install Tesseract"

@@ -144,3 +144,11 @@ def test_answer_states_output():
     assert answer_states_output("Output:  A  b", "a\nB")
     assert not answer_states_output("16", "1")
     assert not answer_states_output("anything", "  ")
+
+
+@pytest.mark.parametrize("answer, expected, ok", [
+    ("-5", "5", False), ("3.5", "5", False), ("5.5", "5", False), ("f(5) returns -5", "-5", True),
+    ("returns 5.", "5", True), ("0x10", "10", False), ("16", "1", False), ("f(5) returns 16", "16", True),
+])
+def test_answer_states_output_sign_and_decimal_safe(answer, expected, ok):
+    assert answer_states_output(answer, expected) is ok

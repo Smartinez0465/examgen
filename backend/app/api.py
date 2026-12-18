@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pymupdf
+import pytesseract
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import UnidentifiedImageError
@@ -55,8 +56,11 @@ def _read(extract, upload: UploadFile):
         try:
             return extract(path)
         except (pymupdf.FileDataError, UnidentifiedImageError):
-            pass   # raise after the except block, or the traceback keeps the file open (Windows can't delete it)
-    raise HTTPException(422, f"could not read {path.suffix or 'uploaded'} file")
+            error = (422, f"could not read {path.suffix or 'uploaded'} file")
+        except pytesseract.TesseractNotFoundError:   # image or scanned page, OCR not installed
+            error = (503, "OCR unavailable: install Tesseract")
+    # raise after the except block, or the traceback keeps the file open (Windows can't delete it)
+    raise HTTPException(*error)
 
 
 def _course_dir(course_id: str) -> Path:
