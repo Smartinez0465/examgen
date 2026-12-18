@@ -17,6 +17,12 @@ class VerifySpec(BaseModel):
     expected_stdout: str
 
 
+class VerifyResult(BaseModel):
+    ok: bool
+    stdout: str   # program output (stderr and compiler messages are dropped)
+    reason: str   # "" when ok, else "mismatch" | "timeout" | "compile_error"
+
+
 class Question(BaseModel):
     id: str
     kind: str

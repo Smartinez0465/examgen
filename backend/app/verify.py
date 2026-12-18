@@ -1,0 +1,78 @@
+"""Run a VerifySpec in the locked-down Docker gcc sandbox and compare its output."""
+import io
+import subprocess
+import tarfile
+import uuid
+
+from app.schemas import VerifyResult, VerifySpec
+
+IMAGE = "examgen-sandbox"
+HARNESS_MARKER = "// HARNESS:"
+OUTER_TIMEOUT_S = 30   # container start + compile + the 5 s program budget
+COMPILE_ERROR_EXIT = 99
+TIMEOUT_EXIT = 124
+DOCKER_ERRORS = {125, 126, 127}   # docker run's own failure codes
+
+# Runs inside the container. The program gets 5 s (KILL; 124/137 = timed out or
+# OOM-killed). Output goes to a file on the size-capped tmpfs, then at most 64 KiB is printed.
+SCRIPT = """\
+cd /tmp && tar -x && gcc -O0 -o prog {files} 2>/dev/null || exit {compile_exit}
+timeout -s KILL 5 ./prog < in.txt > out.txt 2>/dev/null; s=$?
+head -c 65536 out.txt
+[ $s = 124 ] || [ $s = 137 ] && exit {timeout_exit}
+exit 0
+"""
+
+
+def _tar(files: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _files(spec: VerifySpec) -> dict[str, str] | None:
+    if spec.language == "c":
+        return {"main.c": spec.source}
+    asm, sep, harness = spec.source.partition(HARNESS_MARKER)
+    return {"f.s": asm, "main.c": harness} if sep else None
+
+
+def _norm(s: str) -> str:
+    return s.replace("\r\n", "\n").strip()
+
+
+def run_verify(spec: VerifySpec) -> VerifyResult:
+    files = _files(spec)
+    if files is None:
+        return VerifyResult(ok=False, stdout="", reason="compile_error")
+    script = SCRIPT.format(files=" ".join(files), compile_exit=COMPILE_ERROR_EXIT, timeout_exit=TIMEOUT_EXIT)
+    payload = _tar({**files, "in.txt": spec.stdin})
+    name = f"examgen-verify-{uuid.uuid4().hex}"
+    cmd = [
+        "docker", "run", "--rm", "-i", "--name", name, "--pull", "never",
+        "--network", "none", "--memory", "256m", "--memory-swap", "256m",
+        "--read-only", "--tmpfs", "/tmp:exec,size=64m",
+        "--pids-limit", "64", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        IMAGE, "sh", "-c", script,
+    ]
+    try:
+        # bytes in/out: text mode on Windows would turn \n into \r\n in the source
+        proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=OUTER_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        return VerifyResult(ok=False, stdout="", reason="timeout")
+
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    if proc.returncode == COMPILE_ERROR_EXIT:
+        return VerifyResult(ok=False, stdout="", reason="compile_error")
+    if proc.returncode in DOCKER_ERRORS:  # docker itself failed (e.g. image missing)
+        raise RuntimeError(f"docker run failed ({proc.returncode}): {proc.stderr.decode(errors='replace').strip()}")
+    if proc.returncode != 0:  # 124 from the script, or the container was killed (OOM/fork bomb -> 137)
+        return VerifyResult(ok=False, stdout=stdout, reason="timeout")
+    ok = _norm(stdout) == _norm(spec.expected_stdout)
+    return VerifyResult(ok=ok, stdout=stdout, reason="" if ok else "mismatch")
