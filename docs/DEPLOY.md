@@ -14,7 +14,9 @@ docker run -d --restart unless-stopped -p 80:8080 \
   -e ANTHROPIC_API_KEY=sk-... examgen
 ```
 
-Optional env: `LLM_PROVIDER`, `LLM_MODEL`.
+Optional env: `LLM_PROVIDER`, `LLM_MODEL`. The image installs the `openai` extra, so
+`LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) works out of the box; for a local (non-Docker)
+install run `pip install ".[openai]"` in `backend/` first.
 
 **Warning: the app has no authentication.** Anyone who can reach the port can spend your LLM
 key. Restrict access with a firewall / IP allowlist, or put a reverse proxy with basic auth in

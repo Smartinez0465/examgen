@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr d
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/ ./
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[openai]"
 COPY --from=web /web/dist /app/static
 ENV EXAMGEN_DATA_DIR=/data
 EXPOSE 8080
