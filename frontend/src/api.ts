@@ -14,7 +14,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
-    try { const b = await res.json(); if (typeof b.detail === "string") detail = b.detail; } catch { /* non-JSON body */ }
+    try {
+      const b = await res.json();
+      if (typeof b.detail === "string") detail = b.detail;
+      // FastAPI 422 validation errors: a list of {loc, msg, type}
+      else if (Array.isArray(b.detail)) detail = b.detail.map((d: { msg?: string }) => d.msg ?? String(d)).join("; ");
+    } catch { /* non-JSON body */ }
     throw new Error(detail);
   }
   return res.json();
