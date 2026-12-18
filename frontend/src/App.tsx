@@ -23,7 +23,7 @@ export default function App() {
         <Exam exam={exam} onDone={(k, r) => { setExam(k); setResult(r); setStep("key"); }} />
       )}
       {step === "key" && exam && result && <Key exam={exam} result={result} onNext={() => setStep("review")} />}
-      {step === "review" && <Review sections={result?.review ?? []} onRestart={() => { setExam(null); setResult(null); setCourse("cs350"); setStep("upload"); }} />}
+      {step === "review" && <Review sections={result?.review ?? []} onNewExam={() => { setExam(null); setResult(null); setStep("topics"); }} onRestart={() => { setExam(null); setResult(null); setStep("upload"); }} />}
     </main>
   );
 }

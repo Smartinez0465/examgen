@@ -7,7 +7,7 @@ from app.schemas import Difficulty, Exam, Question, StyleProfile
 from app.store import all_text, list_topics, search
 from app.verify import run_verify
 
-# Stable across every call (no per-question text), so providers can cache it as a prompt prefix.
+# SYSTEM is kept constant across calls (no per-question text) so it is cacheable; caching is not enabled (no cache_control is sent).
 SYSTEM = """You write ONE new exam question for a university course, in the course's style.
 The request gives, in order: the question slot (kind, points, format), the difficulty level with its
 guidance, the topic, and course material from that topic.
@@ -29,7 +29,7 @@ Answer checking, at every difficulty level:
   - The program's output must be deterministic: avoid undefined behaviour in C (signed overflow, shifts
     by >= the type width, uninitialized reads, out-of-bounds access), and never print addresses or
     pointer values (they change every run). Print each value with its matching printf format
-    (%d int, %ld long, %u/%lu unsigned, %#lx hex).
+    (%d int, %ld long, %u/%lu unsigned, 0x%lx hex).
   - If the answer is code (fill-in C, reconstructed C) or an explanation, the verify program must run
     that code on concrete inputs, and the answer must end with the value it prints,
     e.g. "... so f(3, 5) returns 23."
@@ -39,7 +39,7 @@ Answer checking, at every difficulty level:
 LEVELS: dict[Difficulty, dict[str, str]] = {
     "standard": {
         "label": "Standard",
-        "description": "Same difficulty and length as your past exam.",
+        "description": "Typical exam difficulty: one concept per question, ordinary inputs.",
         "guidance": (
             "Exam level: test one concept from the topic in the requested format, with C or assembly of roughly "
             "5-15 lines, ordinary inputs and no tricky edge cases: the kind of question a prepared student "

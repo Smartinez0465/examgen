@@ -4,7 +4,7 @@ import App from "./App";
 
 afterEach(() => vi.unstubAllGlobals());
 
-test("Start over on Review returns to Upload", async () => {
+async function toReview() {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const body = (b: unknown) => new Response(JSON.stringify(b));
     if (url.endsWith("/materials")) return body({ sections: 1 });
@@ -22,6 +22,17 @@ test("Start over on Review returns to Upload", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByRole("button", { name: "Submit" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  await screen.findByRole("button", { name: "Start over" });
+}
+
+test("Start over on Review returns to Upload", async () => {
+  await toReview();
   fireEvent.click(await screen.findByRole("button", { name: "Start over" }));
   expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
+});
+
+test("New exam on Review returns to Topics", async () => {
+  await toReview();
+  fireEvent.click(screen.getByRole("button", { name: "New exam" }));
+  expect(await screen.findByRole("button", { name: "Generate" })).toBeInTheDocument();
 });

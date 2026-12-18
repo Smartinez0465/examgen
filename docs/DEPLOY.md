@@ -18,7 +18,7 @@ docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 \
   --env-file examgen.env examgen
 ```
 
-Never commit `examgen.env` (add it to `.gitignore`).
+Never commit `examgen.env` (the root `.gitignore` already ignores it).
 
 Optional env (in the same env file): `LLM_PROVIDER`, `LLM_MODEL`. The image installs the `openai` extra, so
 `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) works out of the box; for a local (non-Docker)

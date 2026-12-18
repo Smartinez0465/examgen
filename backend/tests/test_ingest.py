@@ -94,3 +94,14 @@ def test_bare_number_line_is_not_heading(tmp_path):
 def test_title_filter():
     from app.ingest import _is_title
     assert not _is_title("") and not _is_title("times") and not _is_title("A" * 81) and _is_title("Loops")
+
+
+def test_contents_page_lines_are_not_headings(tmp_path):
+    secs = extract_sections(_pdf(
+        tmp_path,
+        ["3.1 A Historical Perspective 202", "3.2 Program Encodings 205"],
+        ["3.1 A Historical Perspective", "history body text here", "3.2 Program Encodings", "encodings body text"],
+    ))
+    assert [s.id for s in secs] == ["3.1", "3.2"]
+    assert [s.title for s in secs] == ["A Historical Perspective", "Program Encodings"]
+    assert "history body" in secs[0].text and "encodings body" in secs[1].text

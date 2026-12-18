@@ -39,7 +39,7 @@ def extract_text(path: Path) -> str:
 
 
 def _is_title(title: str) -> bool:
-    return title[:1].isupper() and len(title) <= 80
+    return title[:1].isupper() and len(title) <= 80 and not re.search(r"\s\d+$", title)
 
 
 def _id(m) -> tuple[int, ...]:
@@ -52,12 +52,13 @@ def _kept_headings(pages: list[str]) -> set[tuple[int, int]]:
     Returns (page_no, match_start) keys. ponytail: O(n^2) DP, fine for one chapter."""
     cands = [(pn, m) for pn, t in enumerate(pages, 1) for m in HEADING.finditer(t)
              if _is_title(m.group(2).strip())]
+    ids = [_id(c[1]) for c in cands]
     n = len(cands)
     length, nxt = [1] * n, [-1] * n  # best chain starting at i
     for i in range(n - 1, -1, -1):
-        a = _id(cands[i][1])
+        a = ids[i]
         for j in range(i + 1, n):
-            b = _id(cands[j][1])
+            b = ids[j]
             if b > a and b[0] - a[0] in (0, 1) and length[j] + 1 > length[i]:
                 length[i], nxt[i] = length[j] + 1, j
     kept, i = set(), max(range(n), key=lambda k: (length[k], -k), default=None)
