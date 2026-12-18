@@ -34,6 +34,10 @@ def _pages_text(path: Path) -> list[str]:
     return pages
 
 
+def extract_text(path: Path) -> str:
+    return "\n".join(_pages_text(Path(path)))
+
+
 def extract_sections(path: Path) -> list[Section]:
     sections: list[Section] = []
     for page_no, text in enumerate(_pages_text(Path(path)), start=1):
