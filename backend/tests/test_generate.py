@@ -190,3 +190,18 @@ def test_prompt_text_requires_determinism_and_has_no_past_exam_anchor():
     from app.generate import LEVELS, SYSTEM
     assert "deterministic" in SYSTEM and "never print addresses" in SYSTEM
     assert not any("past exam" in v["guidance"] for v in LEVELS.values())
+
+
+def test_drop_makes_exact_call_counts():
+    llm, verifier = FakeLLM([q(), q()]), StubVerifier([False, False])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert exam.questions == []
+    assert len(llm.calls) == 2 and len(verifier.calls) == 2   # one attempt + one regeneration, then drop
+
+
+def test_llm_error_on_first_attempt_then_success_is_kept():
+    llm, verifier = FakeLLM(["bad", "bad", q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert [x.badge for x in exam.questions] == ["verified"]
+    assert len(llm.calls) == 3 and len(verifier.calls) == 1   # 2 raw calls for the invalid reply + 1 regeneration
+    assert "not a valid question" in llm.calls[2][1]

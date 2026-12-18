@@ -52,3 +52,29 @@ def test_get_llm_setup_errors_are_llm_errors(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "nope")
     with pytest.raises(LLMError, match="nope"):
         get_llm()
+
+
+def test_fake_llm_exhaustion_raises_llm_error():
+    with pytest.raises(LLMError, match="ran out"):
+        FakeLLM([]).complete_json("s", "u", StyleProfile)
+
+
+def test_retry_prompt_contains_validation_error_text():
+    llm = FakeLLM(["not json", '{"slots":[]}'])
+    llm.complete_json("s", "u", StyleProfile)
+    assert "previous reply was invalid" in llm.calls[1][1]
+    assert "Invalid JSON" in llm.calls[1][1]   # pydantic's own error text
+
+
+def test_anthropic_refusal_becomes_llm_error():
+    from types import SimpleNamespace
+
+    from app.llm import AnthropicLLM
+
+    class Messages:
+        def create(self, **kw):
+            return SimpleNamespace(stop_reason="refusal", content=[])
+
+    llm = AnthropicLLM(client=SimpleNamespace(beta=SimpleNamespace(messages=Messages())))
+    with pytest.raises(LLMError, match="refused"):
+        llm.complete_json("s", "u", StyleProfile)

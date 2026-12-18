@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr d
 WORKDIR /app
 COPY backend/ ./
 RUN pip install --no-cache-dir ".[openai]"
+# Bake Chroma's default embedding model into the image (runs as root: cache is /root/.cache/chroma)
+RUN python -c "from chromadb.utils import embedding_functions as ef; ef.DefaultEmbeddingFunction()(['warmup'])"
 COPY --from=web /web/dist /app/static
 ENV EXAMGEN_DATA_DIR=/data
 EXPOSE 8080

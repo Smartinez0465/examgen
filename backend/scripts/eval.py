@@ -18,8 +18,8 @@ from app.schemas import Difficulty, Exam, StyleProfile  # noqa: E402
 from app.verify import run_verify  # noqa: E402
 
 
-def _pct(num: float, den: float) -> float:
-    return num / den * 100 if den else 0.0
+def _pct(num: float, den: float) -> float | None:
+    return num / den * 100 if den else None   # None = no data, shown as n/a
 
 
 def _dist(kinds: list[str]) -> Counter:
@@ -40,18 +40,22 @@ def summarize(exams: list[Exam], profile: StyleProfile) -> dict:
         "dropped_pct": _pct(dropped, slots),
         "unverified_pct": _pct(sum(q.badge == "unverified" for q in kept), len(kept)),
         "duplicate_pct": _pct(len(prompts) - len(set(prompts)), len(prompts)),
-        "slot_mix_l1": sum(l1) / len(l1) if l1 else 0.0,
+        "slot_mix_l1": sum(l1) / len(l1) if l1 else None,
     }
+
+
+def _fmt(v: float | None, spec: str, suffix: str = "") -> str:
+    return "n/a" if v is None else f"{v:{spec}}{suffix}"
 
 
 def _table(s: dict, runs: int, failed: int, difficulty: str) -> str:
     rows = [
         ("Difficulty", difficulty),
-        ("Verified among runnable attempts (drops counted as failures)", f"{s['verified_pct']:.1f}%"),
-        ("Dropped slots", f"{s['dropped_pct']:.1f}%"),
-        ("Unverified (conceptual) among kept questions", f"{s['unverified_pct']:.1f}%"),
-        ("Duplicate prompts across exams", f"{s['duplicate_pct']:.1f}%"),
-        ("Slot-mix distance from profile (L1, 0 = identical)", f"{s['slot_mix_l1']:.3f}"),
+        ("Verified among runnable attempts (drops counted as failures)", _fmt(s['verified_pct'], '.1f', '%')),
+        ("Dropped slots", _fmt(s['dropped_pct'], '.1f', '%')),
+        ("Unverified (conceptual) among kept questions", _fmt(s['unverified_pct'], '.1f', '%')),
+        ("Duplicate prompts across exams", _fmt(s['duplicate_pct'], '.1f', '%')),
+        ("Slot-mix distance from profile (L1, 0 = identical)", _fmt(s['slot_mix_l1'], '.3f')),
         ("Failed runs (LLM/sandbox error)", f"{failed} of {runs}"),
     ]
     return "| Metric | Value |\n|---|---|\n" + "\n".join(f"| {a} | {b} |" for a, b in rows) + "\n"
@@ -69,10 +73,13 @@ def main() -> None:
     saved = store.DATA_DIR / "courses" / a.course / "profile.json"
     profile = StyleProfile.model_validate_json(saved.read_text()) if saved.exists() else DEFAULT_PROFILE
     topics = a.topics.split(",") if a.topics else [s.id for s in store.list_topics(a.course)]
+    past = store.DATA_DIR / "courses" / a.course / "past_exam.txt"   # same no-copy rule as the API
+    refs = [past.read_text(encoding="utf-8")] if past.exists() else []
     llm, exams, failed = get_llm(), [], 0
     for i in range(1, a.runs + 1):
         try:
-            exam = generate_exam(a.course, profile, topics, llm, run_verify, difficulty=a.difficulty)
+            exam = generate_exam(a.course, profile, topics, llm, run_verify,
+                                 reference_texts=refs, difficulty=a.difficulty)
         except Exception as e:  # LLMError, Docker RuntimeError, ValueError: report, count, carry on
             failed += 1
             print(f"run {i}: FAILED {type(e).__name__}: {e}")
@@ -82,6 +89,7 @@ def main() -> None:
     table = _table(summarize(exams, profile), a.runs, failed, a.difficulty)
     print("\n" + table)
     if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(f"# Eval results: {a.course}, {a.runs} runs\n\n{table}")
 
 

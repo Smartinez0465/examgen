@@ -10,3 +10,6 @@ app = "examgen-CHANGEME"
 [mounts]
   source = "examgen_data"
   destination = "/data"
+
+[[vm]]
+  memory = "1gb"

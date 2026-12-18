@@ -63,10 +63,10 @@ class FakeLLM(BaseLLM):
 
 
 class AnthropicLLM(BaseLLM):
-    def __init__(self):
+    def __init__(self, *, client=None):   # client: test seam, skips the real SDK client
         import anthropic
 
-        self.client = anthropic.Anthropic()
+        self.client = client or anthropic.Anthropic()
         self.model = os.environ.get("LLM_MODEL", "claude-opus-5-5")
 
     def _raw(self, system: str, user: str) -> str:

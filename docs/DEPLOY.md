@@ -9,12 +9,17 @@ The sandbox runs generated C through the host's Docker daemon, so the host needs
 git clone <your-repo> examgen && cd examgen
 docker build -t examgen-sandbox backend/sandbox
 docker build -t examgen .
-docker run -d --restart unless-stopped -p 80:8080 \
+# secrets live in a file, never on the command line or in git
+printf 'ANTHROPIC_API_KEY=sk-...\n' > examgen.env && chmod 600 examgen.env
+docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock -v examgen-data:/data \
-  -e ANTHROPIC_API_KEY=sk-... examgen
+  --env-file examgen.env examgen
 ```
 
-Optional env: `LLM_PROVIDER`, `LLM_MODEL`. The image installs the `openai` extra, so
+Port 8080 is bound to localhost only: put a reverse proxy (Caddy, nginx) in front for TLS and
+basic auth. Never commit `examgen.env` (add it to `.gitignore`).
+
+Optional env (in the same env file): `LLM_PROVIDER`, `LLM_MODEL`. The image installs the `openai` extra, so
 `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) works out of the box; for a local (non-Docker)
 install run `pip install ".[openai]"` in `backend/` first.
 
