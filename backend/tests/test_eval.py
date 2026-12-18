@@ -1,3 +1,5 @@
+import pytest
+
 from app.schemas import Exam, Question, QuestionSlot, StyleProfile
 from scripts.eval import summarize
 
@@ -18,10 +20,10 @@ def exams():
 
 def test_summarize_metrics():
     s = summarize(exams(), PROFILE)
-    assert s["verified_pct"] == 2 / 3 * 100      # 2 verified / (2 verified + 1 dropped)
+    assert s["verified_pct"] == pytest.approx(2 / 3 * 100)      # 2 verified / (2 verified + 1 dropped)
     assert s["dropped_pct"] == 25                # 1 of 4 slots
-    assert s["unverified_pct"] == 1 / 3 * 100    # 1 of 3 kept
-    assert s["duplicate_pct"] == 100 / 3         # 3 prompts, 2 unique
+    assert s["unverified_pct"] == pytest.approx(1 / 3 * 100)    # 1 of 3 kept
+    assert s["duplicate_pct"] == pytest.approx(100 / 3)         # 3 prompts, 2 unique
     # A: mix equals profile -> 0. B: {mc:1} vs {mc:.5, code:.5} -> 1.0. mean 0.5
     assert s["slot_mix_l1"] == 0.5
 
