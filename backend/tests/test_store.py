@@ -36,3 +36,15 @@ def test_separate_uploads_both_kept_in_upload_order(tmp_path, monkeypatch):
     assert [t.id for t in store.list_topics("c")] == ["3.6", "3.4"]
     found = {s.text for s in store.search("c", "switch jump table conditional move", k=8)}
     assert {"jump tables for switch statements", "conditional moves"} <= found
+
+
+def test_reupload_is_idempotent_but_new_content_with_same_id_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
+    batch = [sec("3.1", "bytes and words"), sec("3.2", "registers"), sec("3.1", "bytes and words")]
+    store.index_sections("c", batch)
+    store.index_sections("c", batch)
+    assert sorted(store.all_text("c")) == ["bytes and words", "registers"]
+    assert [t.id for t in store.list_topics("c")] == ["3.1", "3.2"]
+    store.index_sections("c", [sec("3.1", "different text"), sec("3.0", "new")])
+    assert len(store.all_text("c")) == 4
+    assert [t.id for t in store.list_topics("c")] == ["3.1", "3.2", "3.0"]

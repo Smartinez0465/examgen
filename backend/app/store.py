@@ -1,6 +1,6 @@
+import hashlib
 import os
 import re
-import uuid
 from pathlib import Path
 
 import chromadb
@@ -25,14 +25,21 @@ def index_sections(course_id: str, sections: list[Section]) -> None:
     if not sections:
         return
     col = _collection(course_id)
+    # Id = section id + content hash: re-uploading the same text is a no-op, while different text
+    # under the same section id (textbook + slides) is kept. Identical chunks within a batch collapse.
+    chunks = {f"{s.id}#{hashlib.sha1(s.text.encode()).hexdigest()[:12]}": s for s in sections}
+    ids = list(chunks)
+    have = set(col.get(ids=ids, include=[])["ids"])
+    new = [i for i in ids if i not in have]   # existing chunks keep their stored "order"
+    if not new:
+        return
     start = col.count()   # keeps "order" increasing across uploads
-    # Section ids repeat (textbook + slides, or a heading id seen twice), so each chunk gets its own doc id
-    col.add(
-        ids=[f"{s.id}#{uuid.uuid4().hex}" for s in sections],
-        documents=[s.text for s in sections],
+    col.upsert(
+        ids=new,
+        documents=[chunks[i].text for i in new],
         metadatas=[
-            {"id": s.id, "title": s.title, "page": s.page, "order": start + i}
-            for i, s in enumerate(sections)
+            {"id": chunks[i].id, "title": chunks[i].title, "page": chunks[i].page, "order": start + j}
+            for j, i in enumerate(new)
         ],
     )
 

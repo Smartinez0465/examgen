@@ -26,6 +26,7 @@ app = FastAPI(title="ExamGen")
 def _llm_error(request: Request, e: LLMError):
     # also covers get_llm() failing as a dependency, which runs before any route code
     return JSONResponse(status_code=502, content={"detail": f"LLM error: {e}"})
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # per file
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -46,7 +47,10 @@ def _saved(upload: UploadFile):
     suffix = Path(upload.filename or "").suffix.lower()
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / f"upload{suffix}"
-        path.write_bytes(upload.file.read())
+        data = upload.file.read(MAX_UPLOAD_BYTES + 1)   # one extra byte, just to detect oversize
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"file exceeds the {MAX_UPLOAD_BYTES // 2**20} MB upload limit")
+        path.write_bytes(data)
         yield path
 
 
@@ -154,6 +158,10 @@ class GradeRequest(BaseModel):
     answers: dict[str, str]
 
 
+def _norm(s: str) -> str:
+    return " ".join(s.split()).lower()
+
+
 @app.post("/exams/{exam_id}/grade")
 def grade(exam_id: str, req: GradeRequest):
     score = total = 0
@@ -162,7 +170,8 @@ def grade(exam_id: str, req: GradeRequest):
         if q.badge == "unverified":
             continue   # conceptual: self-graded, not scored
         total += q.points
-        if req.answers.get(q.id, "").strip().lower() == q.answer.strip().lower():
+        accepted = {_norm(q.answer)} | ({_norm(q.verify.expected_stdout)} if q.verify else set())
+        if _norm(req.answers.get(q.id, "")) in accepted:
             score += q.points
         elif q.source_section not in review:
             review.append(q.source_section)

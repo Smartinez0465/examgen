@@ -168,3 +168,26 @@ def test_missing_tesseract_is_503(env, monkeypatch):
     client, _ = env
     r = upload(client, "/courses/cs350/materials", name="slide.png", data=b"png")
     assert r.status_code == 503 and r.json()["detail"] == "OCR unavailable: install Tesseract"
+
+
+def test_grading_accepts_key_answer_or_verified_stdout_normalized(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([PROFILE.model_dump_json()])
+    upload(client, "/courses/cs350/past-exam")
+    state["llm"] = FakeLLM([q(answer="It prints  7")])   # key text must state stdout "7" to be verified
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 200, r.text
+    exam = r.json()
+    for ans, score in [("  it PRINTS\n 7", 10), ("7", 10), ("8", 0)]:
+        r = client.post(f"/exams/{exam['id']}/grade", json={"answers": {"q1": ans}})
+        assert r.json()["score"] == score, ans
+
+
+def test_oversize_upload_is_413(env, monkeypatch):
+    from app import api
+    client, _ = env
+    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100)
+    r = upload(client, "/courses/cs350/materials")
+    assert r.status_code == 413 and "limit" in r.json()["detail"]
+    assert upload(client, "/courses/cs350/past-exam").status_code == 413

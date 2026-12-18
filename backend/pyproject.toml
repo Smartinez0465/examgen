@@ -2,6 +2,7 @@
 name = "examgen"
 version = "0.1.0"
 requires-python = ">=3.12"
+# tokenizers<1: chromadb's default ONNX embedder breaks with tokenizers 1.x (missing enable_truncation)
 dependencies = ["pydantic>=2", "pymupdf", "pytesseract", "pillow", "chromadb", "tokenizers<1", "anthropic", "fastapi", "uvicorn", "python-multipart"]
 
 [project.optional-dependencies]
