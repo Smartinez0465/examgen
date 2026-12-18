@@ -1,8 +1,11 @@
-node_modules
-dist
-.venv
-data
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.egg-info
+**/*.tsbuildinfo
+**/data
+**/.env*
 .git
 .superpowers
-__pycache__
-*.tsbuildinfo

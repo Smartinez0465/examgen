@@ -16,6 +16,10 @@ docker run -d --restart unless-stopped -p 80:8080 \
 
 Optional env: `LLM_PROVIDER`, `LLM_MODEL`.
 
+**Warning: the app has no authentication.** Anyone who can reach the port can spend your LLM
+key. Restrict access with a firewall / IP allowlist, or put a reverse proxy with basic auth in
+front (e.g. Caddy `basicauth`) and publish the app only on localhost (`-p 127.0.0.1:8080:8080`).
+
 ## 2. Security note
 
 Mounting the Docker socket gives the app container root-equivalent control of the host.
