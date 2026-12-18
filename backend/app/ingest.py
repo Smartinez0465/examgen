@@ -13,8 +13,12 @@ _WIN_TESSERACT = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
 if not shutil.which("tesseract") and _WIN_TESSERACT.exists():
     pytesseract.pytesseract.tesseract_cmd = str(_WIN_TESSERACT)
 
-# A line that starts with a section number like 3.6 or 3.6.8, then a title
-HEADING = re.compile(r"^(\d+(?:\.\d+){1,3})[ \t]+(.+)$", re.MULTILINE)
+# A section number like 3.6 or 3.6.8 at the start of a line, then a title on the same
+# line or (common in OCR'd scans) alone on the next one. JUNK: stray OCR marks.
+# ponytail: a bare number directly above a real heading swallows it as its "title".
+JUNK = "\ufffd\u00b7\u2022"  # replacement char, middle dot, bullet
+HEADING = re.compile(rf"^(\d+(?:\.\d+){{1,3}})(?:[ \t{JUNK}]+|[ \t{JUNK}]*\n[ \t]*)(\S.*)$", re.MULTILINE)
+MAX_GAP = 3  # a step may skip at most 2 headings (lost by OCR) at its level
 IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 
 
@@ -42,24 +46,36 @@ def _is_title(title: str) -> bool:
     return title[:1].isupper() and len(title) <= 80 and not re.search(r"\s\d+$", title)
 
 
+def _title(m) -> str:
+    return " ".join(m.group(2).translate({ord(c): None for c in JUNK}).split())
+
+
 def _id(m) -> tuple[int, ...]:
     return tuple(int(n) for n in m.group(1).split("."))
 
 
+def _step_ok(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+    """Can heading b follow heading a? Ids increase, by the next chapter at most,
+    and skip at most MAX_GAP - 1 sections at the level where they first differ."""
+    if b <= a:
+        return False
+    k = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), len(a))
+    gap = b[k] - (a[k] if k < len(a) else 0)
+    return gap == 1 if k == 0 else gap <= MAX_GAP
+
+
 def _kept_headings(pages: list[str]) -> set[tuple[int, int]]:
-    """Longest chain of candidate headings whose ids strictly increase, each step
-    staying in the same chapter or the next (document order; ties: earliest start).
+    """Longest chain of candidate headings in which each step is plausible (_step_ok)
+    (document order; ties: earliest start).
     Returns (page_no, match_start) keys. ponytail: O(n^2) DP, fine for one chapter."""
     cands = [(pn, m) for pn, t in enumerate(pages, 1) for m in HEADING.finditer(t)
-             if _is_title(m.group(2).strip())]
+             if _is_title(_title(m))]
     ids = [_id(c[1]) for c in cands]
     n = len(cands)
     length, nxt = [1] * n, [-1] * n  # best chain starting at i
     for i in range(n - 1, -1, -1):
-        a = ids[i]
         for j in range(i + 1, n):
-            b = ids[j]
-            if b > a and b[0] - a[0] in (0, 1) and length[j] + 1 > length[i]:
+            if _step_ok(ids[i], ids[j]) and length[j] + 1 > length[i]:
                 length[i], nxt[i] = length[j] + 1, j
     kept, i = set(), max(range(n), key=lambda k: (length[k], -k), default=None)
     while i is not None and i != -1:
@@ -83,7 +99,7 @@ def extract_sections(path: Path) -> list[Section]:
             end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
             sections.append(Section(
                 id=m.group(1),
-                title=m.group(2).strip(),
+                title=_title(m),
                 text=text[m.end():end].strip(),
                 page=page_no,
             ))
