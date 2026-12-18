@@ -7,6 +7,8 @@ import uuid
 from app.schemas import VerifyResult, VerifySpec
 
 IMAGE = "examgen-sandbox"
+NAME_PREFIX = "examgen-verify-"
+CLEANUP_TIMEOUT_S = 15
 HARNESS_MARKER = "// HARNESS:"
 OUTER_TIMEOUT_S = 30   # container start + compile + the 5 s program budget
 COMPILE_ERROR_EXIT = 99
@@ -15,10 +17,10 @@ KILLED_EXIT = 137   # SIGKILL from outside the script: OOM or pids limit (fork b
 CRASH_EXIT = 98   # program exited nonzero (crash/abort): its output can't be trusted
 DOCKER_ERRORS = {125, 126, 127}   # docker run's own failure codes
 
-# Runs inside the container. The program gets 5 s (KILL; 124/137 = timed out or
+# Runs inside the container. gcc gets 10 s (KILL -> nonzero -> exit 99 = compile_error). The program gets 5 s (KILL; 124/137 = timed out or
 # OOM-killed). Output goes to a file on the size-capped tmpfs, then at most 64 KiB is printed.
 SCRIPT = """\
-cd /tmp && tar -x && gcc -O0 -o prog {files} 2>/dev/null || exit {compile_exit}
+cd /tmp && tar -x && timeout -s KILL 10 gcc -O0 -o prog {files} 2>/dev/null || exit {compile_exit}
 timeout -s KILL 5 ./prog < in.txt > out.txt 2>/dev/null; s=$?
 head -c 65536 out.txt
 [ $s = 124 ] || [ $s = 137 ] && exit {timeout_exit}
@@ -55,7 +57,7 @@ def run_verify(spec: VerifySpec) -> VerifyResult:
         return VerifyResult(ok=False, stdout="", reason="compile_error")
     script = SCRIPT.format(files=" ".join(files), compile_exit=COMPILE_ERROR_EXIT, timeout_exit=TIMEOUT_EXIT, crash_exit=CRASH_EXIT)
     payload = _tar({**files, "in.txt": spec.stdin})
-    name = f"examgen-verify-{uuid.uuid4().hex}"
+    name = f"{NAME_PREFIX}{uuid.uuid4().hex}"
     cmd = [
         "docker", "run", "--rm", "-i", "--name", name, "--pull", "never",
         "--network", "none", "--memory", "256m", "--memory-swap", "256m",
@@ -67,10 +69,14 @@ def run_verify(spec: VerifySpec) -> VerifyResult:
         # bytes in/out: text mode on Windows would turn \n into \r\n in the source
         proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=OUTER_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         return VerifyResult(ok=False, stdout="", reason="timeout")
     except OSError as e:   # docker binary missing / not executable
         raise RuntimeError(f"docker not available: {e}") from e
+    finally:   # --rm normally removes it; this catches outer timeouts and any other exception
+        try:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=CLEANUP_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError):
+            pass   # container already gone / docker unreachable: never mask the original error
 
     stdout = proc.stdout.decode("utf-8", errors="replace")
     if proc.returncode == COMPILE_ERROR_EXIT:

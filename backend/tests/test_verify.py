@@ -1,9 +1,10 @@
+import subprocess
 import time
 
 import pytest
 
 from app.schemas import VerifySpec
-from app.verify import run_verify
+from app.verify import NAME_PREFIX, run_verify
 
 pytestmark = pytest.mark.docker
 
@@ -30,9 +31,14 @@ def test_wrong_answer_rejected():
     assert not r.ok and r.reason == "mismatch"
 
 
+def _leftover_containers() -> str:
+    return subprocess.run(["docker", "ps", "-aq", "--filter", f"name={NAME_PREFIX}"], capture_output=True, text=True).stdout.strip()
+
+
 def test_infinite_loop_times_out():
     r = run_verify(VerifySpec(language="c", source="int main(){for(;;);}", expected_stdout=""))
     assert not r.ok and r.reason == "timeout"
+    assert _leftover_containers() == ""
 
 
 def test_asm_function_with_c_harness():
@@ -51,6 +57,7 @@ def test_fork_bomb_is_contained():
     r = run_verify(VerifySpec(language="c", source="#include <unistd.h>\nint main(){for(;;)fork();}", expected_stdout=""))
     assert not r.ok
     assert time.monotonic() - start < 40
+    assert _leftover_containers() == ""
 
 
 def test_compile_error():
