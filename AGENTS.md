@@ -43,7 +43,11 @@ examgen/
 
 ## Current status (2026-12-18)
 - [x] Design approved, plan written.
-- [~] **Task 1 (repo setup + PDF ingest)**: set up locally and committed (`31dd4cc`), 2 tests passing on Windows (Python 3.13, Tesseract 5.4 at `C:\Program Files\Tesseract-OCR`, which `ingest.py` falls back to when it isn't on PATH).
-  To finish Task 1: run `extract_sections` on the real CS:APP ch.3 PDF and check that the section ids come out in order (watch for body lines mistaken for headings, and headings split across lines). Add a test for each problem found.
-- [ ] **Next: Task 2, the retrieval store** (`backend/app/store.py`: `index_sections`, `search`, `list_topics` on ChromaDB). Add `chromadb` to the dependencies.
+- [x] **Tasks 1–10 implemented** on branch `practice-exam-generator`, each reviewed, plus a whole-branch review and fix wave. Tests: backend 50 (`python -m pytest`), Docker sandbox 9 (`python -m pytest -m docker`, needs `docker build -t examgen-sandbox backend/sandbox`), frontend 3 (`npm test` in `frontend/`).
+- Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
+- [ ] **Steven's steps (need his accounts/files):**
+  1. Run `extract_sections` on the real CS:APP ch.3 PDF; check section ids come out in order (body lines mistaken for headings, split headings). Add a test per problem.
+  2. Set an LLM credential (`ant auth login`, or `ANTHROPIC_API_KEY`), run backend + frontend, generate one exam end to end.
+  3. `python scripts/eval.py --course cs350 --runs 10 --out ../docs/eval-results.md` for the resume numbers.
+  4. Deploy per `docs/DEPLOY.md` (VPS recommended).
 - Known gap: Steven's ch.3 PDF ends at book p.277, so sections 3.10.3–3.10.4 (stack protector/canary, needed for one past-exam question) are missing until he adds those pages.
