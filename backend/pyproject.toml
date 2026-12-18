@@ -2,7 +2,7 @@
 name = "examgen"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2", "pymupdf", "pytesseract", "pillow"]
+dependencies = ["pydantic>=2", "pymupdf", "pytesseract", "pillow", "chromadb", "tokenizers<1"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
