@@ -27,3 +27,28 @@ def test_retry_prompt_includes_error():
 def test_strips_code_fences():
     llm = FakeLLM(['```json\n{"slots":[]}\n```'])
     assert llm.complete_json("s", "u", StyleProfile).slots == []
+
+
+def test_anthropic_sdk_errors_become_llm_error():
+    import anthropic
+    import httpx
+
+    from app.llm import AnthropicLLM
+
+    class Boom:
+        def create(self, **kw):
+            raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+
+    llm = AnthropicLLM.__new__(AnthropicLLM)   # skip __init__: no API key needed
+    llm.model = "m"
+    llm.client = type("C", (), {"beta": type("B", (), {"messages": Boom()})()})()
+    with pytest.raises(LLMError, match="Connection"):
+        llm.complete_json("s", "u", StyleProfile)
+
+
+def test_get_llm_setup_errors_are_llm_errors(monkeypatch):
+    from app.llm import get_llm
+
+    monkeypatch.setenv("LLM_PROVIDER", "nope")
+    with pytest.raises(LLMError, match="nope"):
+        get_llm()

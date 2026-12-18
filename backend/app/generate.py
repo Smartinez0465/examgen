@@ -2,7 +2,7 @@
 import re
 from uuid import uuid4
 
-from app.llm import LLM, LLMError
+from app.llm import LLM, LLMError, ProviderError
 from app.schemas import Exam, Question, StyleProfile
 from app.store import all_text, list_topics, search
 from app.verify import run_verify
@@ -80,6 +80,8 @@ def _make_question(llm: LLM, verifier, user: str, uploaded: set) -> Question | N
     for _ in range(2):
         try:
             q = llm.complete_json(SYSTEM, prompt, Question)
+        except ProviderError:
+            raise   # the API itself is down: surface it instead of dropping every slot
         except LLMError as e:
             why = f"your reply was not a valid question ({e})"
         else:

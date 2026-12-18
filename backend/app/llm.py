@@ -13,6 +13,10 @@ class LLMError(Exception):
     pass
 
 
+class ProviderError(LLMError):
+    """The provider itself failed (auth, rate limit, network): retrying with a new prompt won't help."""
+
+
 class LLM(Protocol):
     def complete_json(self, system: str, user: str, schema: type[T]) -> T: ...
 
@@ -66,12 +70,17 @@ class AnthropicLLM(BaseLLM):
         self.model = os.environ.get("LLM_MODEL", "claude-opus-5-5")
 
     def _raw(self, system: str, user: str) -> str:
-        resp = self.client.beta.messages.create(
-            model=self.model, max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            output_config={"effort": "medium"},
-            system=system, messages=[{"role": "user", "content": user}],
-        )
+        import anthropic
+
+        try:
+            resp = self.client.beta.messages.create(
+                model=self.model, max_tokens=16000,
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+                output_config={"effort": "medium"},
+                system=system, messages=[{"role": "user", "content": user}],
+            )
+        except anthropic.APIError as e:   # status, auth, rate limit and connection errors
+            raise ProviderError(f"Anthropic API error: {e}") from e
         if resp.stop_reason == "refusal":
             raise LLMError("model refused the request")
         return "".join(b.text for b in resp.content if b.type == "text")
@@ -85,18 +94,25 @@ class OpenAILLM(BaseLLM):
         self.model = os.environ.get("LLM_MODEL", "gpt-5")
 
     def _raw(self, system: str, user: str) -> str:
-        resp = self.client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            response_format={"type": "json_object"},
-        )
+        import openai
+
+        try:
+            resp = self.client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                response_format={"type": "json_object"},
+            )
+        except openai.OpenAIError as e:
+            raise ProviderError(f"OpenAI API error: {e}") from e
         return resp.choices[0].message.content or ""
 
 
 def get_llm() -> LLM:
     provider = os.environ.get("LLM_PROVIDER", "anthropic")
-    if provider == "anthropic":
-        return AnthropicLLM()
-    if provider == "openai":
-        return OpenAILLM()
-    raise ValueError(f"unknown LLM_PROVIDER: {provider!r}")
+    cls = {"anthropic": AnthropicLLM, "openai": OpenAILLM}.get(provider)
+    if cls is None:
+        raise ProviderError(f"unknown LLM_PROVIDER: {provider!r}")
+    try:
+        return cls()
+    except Exception as e:   # SDK not installed, missing API key, ...
+        raise ProviderError(f"could not set up LLM provider {provider!r}: {e}") from e

@@ -11,6 +11,7 @@ HARNESS_MARKER = "// HARNESS:"
 OUTER_TIMEOUT_S = 30   # container start + compile + the 5 s program budget
 COMPILE_ERROR_EXIT = 99
 TIMEOUT_EXIT = 124
+KILLED_EXIT = 137   # SIGKILL from outside the script: OOM or pids limit (fork bomb)
 CRASH_EXIT = 98   # program exited nonzero (crash/abort): its output can't be trusted
 DOCKER_ERRORS = {125, 126, 127}   # docker run's own failure codes
 
@@ -68,14 +69,20 @@ def run_verify(spec: VerifySpec) -> VerifyResult:
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         return VerifyResult(ok=False, stdout="", reason="timeout")
+    except OSError as e:   # docker binary missing / not executable
+        raise RuntimeError(f"docker not available: {e}") from e
 
     stdout = proc.stdout.decode("utf-8", errors="replace")
     if proc.returncode == COMPILE_ERROR_EXIT:
         return VerifyResult(ok=False, stdout="", reason="compile_error")
     if proc.returncode == CRASH_EXIT:
         return VerifyResult(ok=False, stdout=stdout, reason="mismatch")
+    stderr = proc.stderr.decode(errors="replace").strip()
     if proc.returncode in DOCKER_ERRORS:  # docker itself failed (e.g. image missing)
-        raise RuntimeError(f"docker run failed ({proc.returncode}): {proc.stderr.decode(errors='replace').strip()}")
+        raise RuntimeError(f"docker run failed ({proc.returncode}): {stderr}")
+    if proc.returncode not in (0, TIMEOUT_EXIT, KILLED_EXIT) and not stdout and stderr:
+        # an exit code the script can't produce, no program output, docker complaining: infra failure
+        raise RuntimeError(f"docker run failed ({proc.returncode}): {stderr}")
     if proc.returncode != 0:  # 124 from the script, or the container was killed (OOM/fork bomb -> 137)
         return VerifyResult(ok=False, stdout=stdout, reason="timeout")
     ok = _norm(stdout) == _norm(spec.expected_stdout)
