@@ -59,7 +59,9 @@ examgen/
 - After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
 - Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
 - [ ] **Steven's steps (need his accounts/files):**
-  1. Run `extract_sections` on the real CS:APP ch.3 PDF; check section ids come out in order (body lines mistaken for headings, split headings). Add a test per problem.
+  1. ~~Run `extract_sections` on the real CS:APP ch.3 PDF~~ Done. On `chapter 3-350.pdf`, 42 sections come out in order.
+     - OCR lost the 3.5.1, 3.8 and 3.8.1 headings, so their text sits in the section before.
+     - Upload this file, not `chapter 3 computer system.pdf`. That one is the same scan with no text layer (291 MB, every page would be OCR'd).
   2. Set an LLM credential (`ant auth login`, or `ANTHROPIC_API_KEY`), run backend + frontend, generate one exam end to end.
   3. `python scripts/eval.py --course cs350 --runs 10 --out ../docs/eval-results.md` for the resume numbers. Repeat with `--difficulty hard` and `--difficulty challenge`, and tune `LEVELS` guidance where the verified rate drops.
   4. Deploy per `docs/DEPLOY.md` (VPS recommended).
