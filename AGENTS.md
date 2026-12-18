@@ -43,11 +43,24 @@ examgen/
 
 ## Current status (2026-12-18)
 - [x] Design approved, plan written.
-- [x] **Tasks 1–10 implemented** on branch `practice-exam-generator`, each reviewed, plus a whole-branch review and fix wave. Tests: backend 50 (`python -m pytest`), Docker sandbox 9 (`python -m pytest -m docker`, needs `docker build -t examgen-sandbox backend/sandbox`), frontend 3 (`npm test` in `frontend/`).
+- [x] **Tasks 1–10 implemented**, each reviewed, plus a whole-branch review and fix wave.
+- [x] **Refinement plan** (`docs/2026-12-18-refinement-plan.md`) done and merged to `master`:
+  - ingest picks headings as the longest increasing chain of section ids
+  - sandbox hardening
+  - idempotent re-upload
+  - fairer grading
+  - 25 MB upload limit
+  - **difficulty levels** `standard` / `hard` / `challenge` (`LEVELS` in `generate.py`, `GET /difficulties`, a selector on the Topics page, `eval.py --difficulty`)
+  - deploy polish
+- Tests:
+  - backend 80: `python -m pytest`
+  - Docker sandbox 9: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
+  - frontend 10: `npm test` in `frontend/`
+- After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
 - Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
 - [ ] **Steven's steps (need his accounts/files):**
   1. Run `extract_sections` on the real CS:APP ch.3 PDF; check section ids come out in order (body lines mistaken for headings, split headings). Add a test per problem.
   2. Set an LLM credential (`ant auth login`, or `ANTHROPIC_API_KEY`), run backend + frontend, generate one exam end to end.
-  3. `python scripts/eval.py --course cs350 --runs 10 --out ../docs/eval-results.md` for the resume numbers.
+  3. `python scripts/eval.py --course cs350 --runs 10 --out ../docs/eval-results.md` for the resume numbers. Repeat with `--difficulty hard` and `--difficulty challenge`, and tune `LEVELS` guidance where the verified rate drops.
   4. Deploy per `docs/DEPLOY.md` (VPS recommended).
 - Known gap: Steven's ch.3 PDF ends at book p.277, so sections 3.10.3–3.10.4 (stack protector/canary, needed for one past-exam question) are missing until he adds those pages.
