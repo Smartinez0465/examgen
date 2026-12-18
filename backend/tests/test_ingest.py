@@ -53,3 +53,27 @@ def test_long_title_is_body(tmp_path):
     secs = extract_sections(_pdf(tmp_path, ["3.6 Real Heading", "body here text", long]))
     assert [s.id for s in secs] == ["3.6"]
     assert "Word Word" in secs[0].text
+
+
+def test_high_id_false_accept_guarded(tmp_path):
+    secs = extract_sections(_pdf(tmp_path, [
+        "3.6.7 Loops", "body", "10.5 Seconds elapsed", "more body", "3.6.8 Switch Statements", "jump",
+    ]))
+    assert [s.id for s in secs] == ["3.6.7", "3.6.8"]
+    assert "10.5 Seconds elapsed" in secs[0].text
+
+
+def test_sibling_and_child_split(tmp_path):
+    secs = extract_sections(_pdf(tmp_path, ["3.6.8 Switch Statements", "a", "3.7 Procedures", "b", "3.7.1 Stack Frames", "c"]))
+    assert [s.id for s in secs] == ["3.6.8", "3.7", "3.7.1"]
+
+
+def test_rejected_line_on_next_page_stays_in_previous(tmp_path):
+    secs = extract_sections(_pdf(tmp_path, ["3.6 Real Heading", "body"], ["2.5 times faster", "rest"]))
+    assert [s.id for s in secs] == ["3.6"]
+    assert "2.5 times faster" in secs[0].text
+
+
+def test_blank_title_does_not_crash(tmp_path):
+    from app.ingest import HEADING
+    assert extract_sections(_pdf(tmp_path, ["3.6 Real Heading", "body", "3.14   "]))[0].id == "3.6"

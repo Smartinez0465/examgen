@@ -47,7 +47,11 @@ def extract_sections(path: Path) -> list[Section]:
             title = m.group(2).strip()
             sid = tuple(int(n) for n in m.group(1).split("."))
             # Rejected matches are simply not split points, so they stay in the body
-            if title[0].isupper() and len(title) <= 80 and (last is None or sid > last):
+            ok = title[:1].isupper() and len(title) <= 80
+            # after the first heading: later id, and same chapter or the next one
+            if ok and last is not None:
+                ok = sid > last and sid[0] in (last[0], last[0] + 1)
+            if ok:
                 matches.append(m)
                 last = sid
         # Text before the first heading on a page continues the previous section
