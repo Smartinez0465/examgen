@@ -1,20 +1,21 @@
 from pathlib import Path
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
 from app import store
 from app.api import app, get_llm, get_verifier
-from app.llm import FakeLLM
+from app.llm import FakeLLM, LLMError, ProviderError
 from app.schemas import Question, QuestionSlot, StyleProfile, VerifyResult, VerifySpec
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ch3_sample.pdf"
 PROFILE = StyleProfile(slots=[QuestionSlot(kind="trace", points=10, description="trace it")])
 
 
-def q(answer="7", verify=True) -> str:
+def q(answer="7", verify=True, prompt="What does this switch print for x = 2?") -> str:
     spec = VerifySpec(language="c", source="x", expected_stdout="7") if verify else None
-    return Question(id="x", kind="k", points=1, prompt="What does this switch print for x = 2?",
+    return Question(id="x", kind="k", points=1, prompt=prompt,
                     answer=answer, source_section="3.6.8", verify=spec).model_dump_json()
 
 
@@ -28,9 +29,19 @@ def env(tmp_path, monkeypatch):
     app.dependency_overrides.clear()
 
 
-def upload(client, url, name="ch3.pdf"):
-    with open(FIXTURE, "rb") as f:
-        return client.post(url, files=[("files" if "materials" in url else "file", (name, f, "application/pdf"))])
+def upload(client, url, name="ch3.pdf", data=None):
+    data = FIXTURE.read_bytes() if data is None else data
+    return client.post(url, files=[("files" if "materials" in url else "file", (name, data, "application/pdf"))])
+
+
+def pdf(text: str) -> bytes:
+    doc = pymupdf.open()
+    doc.new_page().insert_textbox(pymupdf.Rect(50, 50, 550, 800), text)
+    return doc.tobytes()
+
+
+PAST = ("Question four asks you to trace the following assembly listing carefully "
+        "and report the final value held in register rax after it returns")
 
 
 def test_end_to_end(env):
@@ -84,3 +95,64 @@ def test_sandbox_down_is_503(env):
     state["llm"] = FakeLLM([q()])
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
     assert r.status_code == 503
+
+
+def test_llm_setup_failure_is_502(env):
+    client, _ = env
+    upload(client, "/courses/cs350/materials")
+    def broken():
+        raise LLMError("could not set up LLM provider 'anthropic': no API key")
+    app.dependency_overrides[get_llm] = broken
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 502 and "no API key" in r.json()["detail"]
+
+
+def test_provider_error_during_generation_is_502(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    class Down(FakeLLM):
+        def _raw(self, system, user):
+            raise ProviderError("Anthropic API error: rate limited")
+    state["llm"] = Down([])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 502 and "rate limited" in r.json()["detail"]
+
+
+def test_empty_results_are_errors(env):
+    client, state = env
+    r = upload(client, "/courses/cs350/materials", data=pdf("Just prose here, nothing that looks like a numbered heading."))
+    assert r.status_code == 422 and "no section headings" in r.json()["detail"]
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([q(answer="8"), q(answer="9")])   # never states expected "7": dropped
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 502 and "could not produce any questions" in r.json()["detail"]
+    assert client.post("/courses/cs350/exams", json={"topic_ids": ["3.6"], "num_questions": 51}).status_code == 422
+
+
+def test_corrupt_files(env, tmp_path):
+    client, state = env
+    r = upload(client, "/courses/cs350/materials", data=b"not a pdf")
+    assert r.status_code == 422 and r.json()["detail"] == "could not read .pdf file"
+    r = upload(client, "/courses/cs350/past-exam", name="exam.png", data=b"not a png")
+    assert r.status_code == 422 and r.json()["detail"] == "could not read .png file"
+    upload(client, "/courses/cs350/materials")
+    (tmp_path / "courses" / "cs350").mkdir(parents=True)
+    (tmp_path / "courses" / "cs350" / "profile.json").write_text("{broken")
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 200 and r.json()["questions"][0]["kind"] == "trace"   # DEFAULT_PROFILE slot 1
+    (tmp_path / "exams").mkdir(exist_ok=True)
+    (tmp_path / "exams" / "bad.json").write_text("{broken")
+    assert client.get("/exams/bad/key").status_code == 404
+
+
+def test_question_copying_the_past_exam_is_rejected(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([PROFILE.model_dump_json()])
+    assert upload(client, "/courses/cs350/past-exam", data=pdf(PAST)).status_code == 200
+    copied = q(prompt="Trace the following assembly listing carefully and report the final value held in register rax.")
+    state["llm"] = FakeLLM([copied, q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 200 and len(state["llm"].calls) == 2
+    assert r.json()["questions"][0]["prompt"] == "What does this switch print for x = 2?"
