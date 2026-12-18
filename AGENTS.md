@@ -43,8 +43,7 @@ examgen/
 
 ## Current status (2026-12-18)
 - [x] Design approved, plan written.
-- [~] **Task 1 (repo setup + PDF ingest)**: code written and tested (2 tests passing). Steven is setting it up locally now:
-  `backend/pyproject.toml`, `backend/app/__init__.py`, `backend/app/schemas.py` (`Section`), `backend/app/ingest.py` (`extract_sections`), `backend/tests/make_fixtures.py`, `backend/tests/test_ingest.py`.
-  To finish Task 1: get `pytest` green locally, commit, then run `extract_sections` on the real CS:APP ch.3 PDF and check that the section ids come out in order (watch for body lines mistaken for headings, and headings split across lines). Add a test for each problem found.
+- [~] **Task 1 (repo setup + PDF ingest)**: set up locally and committed (`31dd4cc`), 2 tests passing on Windows (Python 3.13, Tesseract 5.4 at `C:\Program Files\Tesseract-OCR`, which `ingest.py` falls back to when it isn't on PATH).
+  To finish Task 1: run `extract_sections` on the real CS:APP ch.3 PDF and check that the section ids come out in order (watch for body lines mistaken for headings, and headings split across lines). Add a test for each problem found.
 - [ ] **Next: Task 2, the retrieval store** (`backend/app/store.py`: `index_sections`, `search`, `list_topics` on ChromaDB). Add `chromadb` to the dependencies.
 - Known gap: Steven's ch.3 PDF ends at book p.277, so sections 3.10.3–3.10.4 (stack protector/canary, needed for one past-exam question) are missing until he adds those pages.
