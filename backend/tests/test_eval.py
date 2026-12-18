@@ -32,3 +32,31 @@ def test_summarize_empty_does_not_divide_by_zero():
     s = summarize([], PROFILE)
     assert s["verified_pct"] == 0 and s["dropped_pct"] == 0 and s["duplicate_pct"] == 0
     assert s["slot_mix_l1"] == 0
+
+
+def test_main_passes_difficulty_and_records_it(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from scripts import eval as ev
+    got = []
+    def fake_generate(course, profile, topics, llm, verifier, *, difficulty):
+        got.append(difficulty)
+        return Exam(id="a", course_id=course, questions=[], difficulty=difficulty)
+    monkeypatch.setattr(ev, "generate_exam", fake_generate)
+    monkeypatch.setattr(ev, "get_llm", lambda: None)
+    monkeypatch.setattr(ev.store, "DATA_DIR", tmp_path)
+    out = tmp_path / "r.md"
+    monkeypatch.setattr(sys, "argv", ["eval.py", "--course", "c", "--runs", "2", "--topics", "3.6",
+                                      "--difficulty", "challenge", "--out", str(out)])
+    ev.main()
+    assert got == ["challenge", "challenge"]
+    assert "challenge" in capsys.readouterr().out and "challenge" in out.read_text()
+
+
+def test_eval_rejects_unknown_difficulty(monkeypatch):
+    import sys
+
+    from scripts import eval as ev
+    monkeypatch.setattr(sys, "argv", ["eval.py", "--course", "c", "--difficulty", "impossible"])
+    with pytest.raises(SystemExit):
+        ev.main()

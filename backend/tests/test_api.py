@@ -191,3 +191,26 @@ def test_oversize_upload_is_413(env, monkeypatch):
     r = upload(client, "/courses/cs350/materials")
     assert r.status_code == 413 and "limit" in r.json()["detail"]
     assert upload(client, "/courses/cs350/past-exam").status_code == 413
+
+
+def test_difficulties_listed_in_order(env):
+    client, _ = env
+    r = client.get("/difficulties").json()
+    assert [d["id"] for d in r] == ["standard", "hard", "challenge"]
+    assert all(set(d) == {"id", "label", "description"} and d["label"] and d["description"] for d in r)
+
+
+def test_difficulty_passes_through(env):
+    from app.generate import LEVELS
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1, "difficulty": "hard"})
+    assert r.status_code == 200 and r.json()["difficulty"] == "hard"
+    assert LEVELS["hard"]["guidance"] in state["llm"].calls[0][1]
+    assert client.get(f"/exams/{r.json()['id']}/key").json()["difficulty"] == "hard"
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.json()["difficulty"] == "standard"
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1, "difficulty": "impossible"})
+    assert r.status_code == 422

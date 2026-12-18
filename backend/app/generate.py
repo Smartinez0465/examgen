@@ -3,19 +3,62 @@ import re
 from uuid import uuid4
 
 from app.llm import LLM, LLMError, ProviderError
-from app.schemas import Exam, Question, StyleProfile
+from app.schemas import Difficulty, Exam, Question, StyleProfile
 from app.store import all_text, list_topics, search
 from app.verify import run_verify
 
+# Stable across every call (no per-question text), so providers can cache it as a prompt prefix.
 SYSTEM = """You write ONE new exam question for a university course, in the course's style.
-Ground it in the provided course material, but never copy 12 or more consecutive words from it.
-Match the requested question kind, points and format. Set source_section to the section id you drew on.
-For a question whose answer can be checked by running code, set verify:
-- language "c": a complete C program whose stdout is exactly the answer.
-- language "asm": GNU AT&T x86-64 assembly, then a line `// HARNESS:`, then a C main that calls it and prints the result.
-- The program must compute the result from the code in the question, never just print a constant.
-- expected_stdout: exactly what the program prints, and the answer must state that exact output.
-For a conceptual question that cannot be run, set verify to null."""
+The request gives, in order: the question slot (kind, points, format), the difficulty level with its
+guidance, the topic, and course material from that topic.
+
+Rules:
+- Match the requested question kind, points and format. Set source_section to the section id you drew on.
+- Pitch the question at the requested difficulty, following its guidance. Difficulty changes what is
+  asked, never the rules below.
+- Ground it in the course material, but never copy 12 or more consecutive words from it.
+
+Answer checking, at every difficulty level:
+- For a question whose answer can be checked by running code, set verify:
+  - language "c": a complete C program whose stdout is exactly the answer.
+  - language "asm": GNU AT&T x86-64 assembly, then a line `// HARNESS:`, then a C main that calls it and
+    prints the result.
+  - The program must compute the result from the code in the question, never just print a constant.
+  - expected_stdout: exactly what the program prints. Ask for ONE exact value or one line of output, and
+    make the answer state that exact output.
+  - Avoid undefined behaviour in C (e.g. signed overflow): the sandbox runs real gcc.
+- For a conceptual question that cannot be run, set verify to null."""
+
+# The one place difficulty is defined: label/description feed GET /difficulties, guidance feeds the prompt.
+LEVELS: dict[Difficulty, dict[str, str]] = {
+    "standard": {
+        "label": "Standard",
+        "description": "Same difficulty and length as your past exam.",
+        "guidance": (
+            "Match the past exam: test one concept from the topic, keep the C or assembly about as long as "
+            "the past exam's (roughly 5-15 lines), and use ordinary inputs without tricky edge cases."),
+    },
+    "hard": {
+        "label": "Hard",
+        "description": "Multi-step questions that combine two concepts, with longer traces and edge cases.",
+        "guidance": (
+            "Harder than the past exam: make it multi-step and combine two concepts from the topic, e.g. a loop "
+            "that walks an array with pointer arithmetic, or reconstructing a switch's case labels from its jump "
+            "table. Use longer code or traces (roughly 15-30 lines), and include at least one of: signed vs "
+            "unsigned comparison (jl vs jb, setg vs seta), sign or zero extension (movs/movz, cltq), or a larger "
+            "stack frame with several saved registers and locals to locate by offset from %rsp."),
+    },
+    "challenge": {
+        "label": "Challenge",
+        "description": "Adversarial edge cases and optimized assembly to reverse-engineer; still doable in exam time.",
+        "guidance": (
+            "Hardest level: build the question around an adversarial case, such as two's-complement overflow or "
+            "unsigned wraparound (in the assembly, or via unsigned types in C), conditional moves (cmov) that "
+            "compute both branches, reverse-engineering gcc -O2 style assembly (lea arithmetic, strength-reduced "
+            "multiplies, rotated loops) back into C, or nested loops and switches. It must still be solvable by "
+            "hand in normal exam time (about 10 minutes) and have a single checkable output."),
+    },
+}
 
 
 def _grams(text: str, n: int = 12) -> set[tuple[str, ...]]:
@@ -46,8 +89,10 @@ def _in_topic(section_id: str, topic: str) -> bool:
 
 
 def generate_exam(course_id: str, profile: StyleProfile, topic_ids: list[str],
-                  llm: LLM, verifier=run_verify, reference_texts: list[str] | None = None) -> Exam:
+                  llm: LLM, verifier=run_verify, reference_texts: list[str] | None = None,
+                  *, difficulty: Difficulty = "standard") -> Exam:
     """reference_texts: other uploaded text (e.g. the past exam) that questions must not copy."""
+    level = LEVELS[difficulty]   # KeyError on an unknown level: never fall back silently
     if not topic_ids:
         raise ValueError("no topics selected")
     sections = list_topics(course_id)
@@ -65,7 +110,8 @@ def generate_exam(course_id: str, profile: StyleProfile, topic_ids: list[str],
         topic = topic_ids[i % len(topic_ids)]
         found = search(course_id, f"{titles[topic]} {slot.kind} {slot.description}", k=8)
         context = "\n\n".join(s.text for s in ([s for s in found if _in_topic(s.id, topic)] or found))
-        user = (f"Question kind: {slot.kind}\nPoints: {slot.points}\nFormat: {slot.description}\n"
+        user = (f"Question kind: {slot.kind}\nPoints: {slot.points}\nFormat: {slot.description}\n\n"
+                f"Difficulty: {difficulty} ({level['label']})\n{level['guidance']}\n\n"
                 f"Topic: {topic} {titles[topic]}\n\nCourse material:\n{context}")
         q = _make_question(llm, verifier, user, uploaded)
         if q is None:
@@ -73,7 +119,7 @@ def generate_exam(course_id: str, profile: StyleProfile, topic_ids: list[str],
         source = q.source_section if _in_topic(q.source_section, topic) else topic
         questions.append(q.model_copy(update={"id": f"q{len(questions) + 1}", "kind": slot.kind,
                                               "points": slot.points, "source_section": source}))
-    return Exam(id=uuid4().hex, course_id=course_id, questions=questions)
+    return Exam(id=uuid4().hex, course_id=course_id, questions=questions, difficulty=difficulty)
 
 
 def _make_question(llm: LLM, verifier, user: str, uploaded: set) -> Question | None:

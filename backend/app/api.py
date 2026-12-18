@@ -12,11 +12,11 @@ from PIL import UnidentifiedImageError
 from pydantic import BaseModel, Field, ValidationError
 
 from app import store
-from app.generate import generate_exam
+from app.generate import LEVELS, generate_exam
 from app.ingest import extract_sections, extract_text
 from app.llm import LLMError, get_llm
 from app.profile import DEFAULT_PROFILE, build_style_profile
-from app.schemas import Exam, StyleProfile
+from app.schemas import Difficulty, Exam, StyleProfile
 from app.verify import run_verify
 
 app = FastAPI(title="ExamGen")
@@ -113,9 +113,15 @@ def topics(course_id: str):
     return [{"id": s.id, "title": s.title} for s in store.list_topics(course_id)]
 
 
+@app.get("/difficulties")
+def difficulties():
+    return [{"id": k, "label": v["label"], "description": v["description"]} for k, v in LEVELS.items()]
+
+
 class ExamRequest(BaseModel):
     topic_ids: list[str]
     num_questions: int = Field(ge=1, le=50)
+    difficulty: Difficulty = "standard"
 
 
 @app.post("/courses/{course_id}/exams")
@@ -135,7 +141,7 @@ def create_exam(course_id: str, req: ExamRequest, llm=Depends(get_llm), verifier
     slots = [base.slots[i % len(base.slots)] for i in range(req.num_questions)]
     try:
         exam = generate_exam(course_id, StyleProfile(slots=slots), req.topic_ids, llm, verifier,
-                             reference_texts=refs)
+                             reference_texts=refs, difficulty=req.difficulty)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except RuntimeError:

@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+Difficulty = Literal["standard", "hard", "challenge"]
+
 
 class Section(BaseModel):
     id: str      # e.g. "3.6.8"
@@ -48,3 +50,4 @@ class Exam(BaseModel):
     id: str
     course_id: str
     questions: list[Question]
+    difficulty: Difficulty = "standard"

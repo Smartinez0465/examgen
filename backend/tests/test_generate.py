@@ -152,3 +152,35 @@ def test_answer_states_output():
 ])
 def test_answer_states_output_sign_and_decimal_safe(answer, expected, ok):
     assert answer_states_output(answer, expected) is ok
+
+
+def test_difficulty_changes_guidance_not_system_prompt():
+    from app.generate import LEVELS
+    seen = {}
+    for level in ["standard", "hard", "challenge"]:
+        llm = FakeLLM([q()])
+        exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, StubVerifier([True]), difficulty=level)
+        assert exam.difficulty == level
+        system, user = llm.calls[0]
+        assert LEVELS[level]["guidance"] in user and level in user
+        seen[level] = (system, user)
+    assert len({s for s, _ in seen.values()}) == 1   # constant system prompt: cacheable prefix
+    assert len({LEVELS[k]["guidance"] for k in seen}) == 3
+    assert LEVELS["hard"]["guidance"] not in seen["standard"][1]
+
+
+def test_default_difficulty_is_standard():
+    from app.generate import LEVELS
+    llm = FakeLLM([q()])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, StubVerifier([True]))
+    assert exam.difficulty == "standard" and LEVELS["standard"]["guidance"] in llm.calls[0][1]
+
+
+def test_user_prompt_order_and_retry_keeps_guidance():
+    from app.generate import LEVELS
+    llm, verifier = FakeLLM([q(), q()]), StubVerifier([False, True])
+    generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier, difficulty="challenge")
+    first, retry = llm.calls[0][1], llm.calls[1][1]
+    parts = ["asm_to_c", LEVELS["challenge"]["guidance"], "3.6.8 Switch Statements", "Course material:"]
+    assert [first.index(p) for p in parts] == sorted(first.index(p) for p in parts)
+    assert retry.startswith(first) and "mismatch" in retry[len(first):]

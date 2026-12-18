@@ -1,10 +1,12 @@
 """Generate N exams for a course and report quality metrics. Run from backend/:
-python scripts/eval.py --course cs350 --runs 10 [--topics 3.6.7,3.6.8] [--out ../docs/eval-results.md]
+python scripts/eval.py --course cs350 --runs 10 [--topics 3.6.7,3.6.8] [--difficulty hard]
+    [--out ../docs/eval-results.md]
 """
 import argparse
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import get_args
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so `app` imports when run as a script
 
@@ -12,7 +14,7 @@ from app import store  # noqa: E402
 from app.generate import generate_exam  # noqa: E402
 from app.llm import get_llm  # noqa: E402
 from app.profile import DEFAULT_PROFILE  # noqa: E402
-from app.schemas import Exam, StyleProfile  # noqa: E402
+from app.schemas import Difficulty, Exam, StyleProfile  # noqa: E402
 from app.verify import run_verify  # noqa: E402
 
 
@@ -42,8 +44,9 @@ def summarize(exams: list[Exam], profile: StyleProfile) -> dict:
     }
 
 
-def _table(s: dict, runs: int, failed: int) -> str:
+def _table(s: dict, runs: int, failed: int, difficulty: str) -> str:
     rows = [
+        ("Difficulty", difficulty),
         ("Verified among runnable attempts (drops counted as failures)", f"{s['verified_pct']:.1f}%"),
         ("Dropped slots", f"{s['dropped_pct']:.1f}%"),
         ("Unverified (conceptual) among kept questions", f"{s['unverified_pct']:.1f}%"),
@@ -59,6 +62,7 @@ def main() -> None:
     ap.add_argument("--course", required=True)
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--topics", help="comma-separated topic ids (default: all)")
+    ap.add_argument("--difficulty", choices=get_args(Difficulty), default="standard")
     ap.add_argument("--out", help="also write the summary table as Markdown to this path")
     a = ap.parse_args()
 
@@ -68,14 +72,14 @@ def main() -> None:
     llm, exams, failed = get_llm(), [], 0
     for i in range(1, a.runs + 1):
         try:
-            exam = generate_exam(a.course, profile, topics, llm, run_verify)
+            exam = generate_exam(a.course, profile, topics, llm, run_verify, difficulty=a.difficulty)
         except Exception as e:  # LLMError, Docker RuntimeError, ValueError: report, count, carry on
             failed += 1
             print(f"run {i}: FAILED {type(e).__name__}: {e}")
             continue
         exams.append(exam)
         print(f"run {i}: kept {len(exam.questions)}/{len(profile.slots)} questions")
-    table = _table(summarize(exams, profile), a.runs, failed)
+    table = _table(summarize(exams, profile), a.runs, failed, a.difficulty)
     print("\n" + table)
     if a.out:
         Path(a.out).write_text(f"# Eval results: {a.course}, {a.runs} runs\n\n{table}")
