@@ -1,0 +1,17 @@
+FROM node:24-slim AS web
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr docker-cli \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY backend/ ./
+RUN pip install --no-cache-dir .
+COPY --from=web /web/dist /app/static
+ENV EXAMGEN_DATA_DIR=/data
+EXPOSE 8080
+CMD ["uvicorn", "app.serve:root", "--host", "0.0.0.0", "--port", "8080"]

@@ -1,0 +1,8 @@
+node_modules
+dist
+.venv
+data
+.git
+.superpowers
+__pycache__
+*.tsbuildinfo
