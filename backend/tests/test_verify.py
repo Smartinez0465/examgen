@@ -62,3 +62,9 @@ def test_stdin_is_delivered():
     src = '#include <stdio.h>\nint main(){long x; scanf("%ld", &x); printf("%ld\\n", x * 2);}'
     r = run_verify(VerifySpec(language="c", source=src, stdin="21\n", expected_stdout="42"))
     assert r.ok, r
+
+
+def test_crash_after_correct_output_rejected():
+    src = '#include <stdio.h>\n#include <stdlib.h>\nint main(){printf("42"); fflush(stdout); abort();}'
+    r = run_verify(VerifySpec(language="c", source=src, expected_stdout="42"))
+    assert not r.ok and r.reason == "mismatch"

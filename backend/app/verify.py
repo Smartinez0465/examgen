@@ -11,6 +11,7 @@ HARNESS_MARKER = "// HARNESS:"
 OUTER_TIMEOUT_S = 30   # container start + compile + the 5 s program budget
 COMPILE_ERROR_EXIT = 99
 TIMEOUT_EXIT = 124
+CRASH_EXIT = 98   # program exited nonzero (crash/abort): its output can't be trusted
 DOCKER_ERRORS = {125, 126, 127}   # docker run's own failure codes
 
 # Runs inside the container. The program gets 5 s (KILL; 124/137 = timed out or
@@ -20,6 +21,7 @@ cd /tmp && tar -x && gcc -O0 -o prog {files} 2>/dev/null || exit {compile_exit}
 timeout -s KILL 5 ./prog < in.txt > out.txt 2>/dev/null; s=$?
 head -c 65536 out.txt
 [ $s = 124 ] || [ $s = 137 ] && exit {timeout_exit}
+[ $s = 0 ] || exit {crash_exit}
 exit 0
 """
 
@@ -50,7 +52,7 @@ def run_verify(spec: VerifySpec) -> VerifyResult:
     files = _files(spec)
     if files is None:
         return VerifyResult(ok=False, stdout="", reason="compile_error")
-    script = SCRIPT.format(files=" ".join(files), compile_exit=COMPILE_ERROR_EXIT, timeout_exit=TIMEOUT_EXIT)
+    script = SCRIPT.format(files=" ".join(files), compile_exit=COMPILE_ERROR_EXIT, timeout_exit=TIMEOUT_EXIT, crash_exit=CRASH_EXIT)
     payload = _tar({**files, "in.txt": spec.stdin})
     name = f"examgen-verify-{uuid.uuid4().hex}"
     cmd = [
@@ -70,6 +72,8 @@ def run_verify(spec: VerifySpec) -> VerifyResult:
     stdout = proc.stdout.decode("utf-8", errors="replace")
     if proc.returncode == COMPILE_ERROR_EXIT:
         return VerifyResult(ok=False, stdout="", reason="compile_error")
+    if proc.returncode == CRASH_EXIT:
+        return VerifyResult(ok=False, stdout=stdout, reason="mismatch")
     if proc.returncode in DOCKER_ERRORS:  # docker itself failed (e.g. image missing)
         raise RuntimeError(f"docker run failed ({proc.returncode}): {proc.stderr.decode(errors='replace').strip()}")
     if proc.returncode != 0:  # 124 from the script, or the container was killed (OOM/fork bomb -> 137)
