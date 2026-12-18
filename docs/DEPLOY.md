@@ -9,23 +9,24 @@ The sandbox runs generated C through the host's Docker daemon, so the host needs
 git clone <your-repo> examgen && cd examgen
 docker build -t examgen-sandbox backend/sandbox
 docker build -t examgen .
-# secrets live in a file, never on the command line or in git
-printf 'ANTHROPIC_API_KEY=sk-...\n' > examgen.env && chmod 600 examgen.env
+# secrets live in a file (never in git); create it mode 600 first, then enter the key
+# without echo so it stays out of shell history and `ps`
+install -m 600 /dev/null examgen.env
+read -rs -p 'Anthropic API key: ' K && printf 'ANTHROPIC_API_KEY=%s\n' "$K" > examgen.env && unset K
 docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock -v examgen-data:/data \
   --env-file examgen.env examgen
 ```
 
-Port 8080 is bound to localhost only: put a reverse proxy (Caddy, nginx) in front for TLS and
-basic auth. Never commit `examgen.env` (add it to `.gitignore`).
+Never commit `examgen.env` (add it to `.gitignore`).
 
 Optional env (in the same env file): `LLM_PROVIDER`, `LLM_MODEL`. The image installs the `openai` extra, so
 `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) works out of the box; for a local (non-Docker)
 install run `pip install ".[openai]"` in `backend/` first.
 
 **Warning: the app has no authentication.** Anyone who can reach the port can spend your LLM
-key. Restrict access with a firewall / IP allowlist, or put a reverse proxy with basic auth in
-front (e.g. Caddy `basicauth`) and publish the app only on localhost (`-p 127.0.0.1:8080:8080`).
+key. The command above binds port 8080 to localhost only; put a reverse proxy with TLS and basic
+auth in front (e.g. Caddy `basicauth`), and/or restrict access with a firewall / IP allowlist.
 
 ## 2. Security note
 
