@@ -238,6 +238,8 @@ movq $60, %rax        ; start at 60
 testq %rax, %rax
 jnz .L1
 ret"""
+INLINE = ("The compiler generates the sequence: cmpq %rsi, %rdi; setge %al; movzbl %al, %eax. "
+          "What does it return for a = -5 and b = 10?")
 HARNESS = '// HARNESS:\nlong f(void);\nint main(){printf("%ld\\n", f());}'
 
 
@@ -257,6 +259,11 @@ def _spec(language, source):
                               "\n// HARNESS:\n sarq $3, %rax\n testq %rax, %rax"), False),  # must be in the asm part
     ("What does f(2) return?\nlong f(long x){ return x * 3; }", _spec("c", 'int main(){printf("%d\\n", 6);}'), True),
     ("Explain why the movq instruction copies %rax into %rbx.", _spec("c", 'int main(){printf("%d\\n", 1);}'), True),
+    ("Argument a is in either %rdi or %rsi, and b in %rdx.", _spec("c", 'int main(){printf("%d\\n", 1);}'), True),
+    # instructions written inline in a sentence (seen from a real model) still count
+    (INLINE, _spec("c", 'int main(){long a=-5,b=10; printf("%d\\n", a>=b);}'), False),
+    (INLINE, _spec("asm", ".globl f\nf:\n cmpq %rsi,%rdi\n setge %al\n movzbl %al,%eax\n ret\n" + HARNESS), True),
+    ("Trace movq ( %rdi , %rsi, 8 ), %rax with ...", _spec("asm", "f: movq (%rdi,%rsi,8),%rax\n" + HARNESS), True),
 ])
 def test_runs_question_asm(prompt, spec, ok):
     assert runs_question_asm(prompt, spec) is ok
