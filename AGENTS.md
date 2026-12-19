@@ -53,8 +53,8 @@ examgen/
   - **difficulty levels** `standard` / `hard` / `challenge` (`LEVELS` in `generate.py`, `GET /difficulties`, a selector on the Topics page, `eval.py --difficulty`)
   - deploy polish
 - Tests:
-  - backend 80: `python -m pytest`
-  - Docker sandbox 9: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
+  - backend 105: `python -m pytest`
+  - Docker sandbox 10: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
   - frontend 10: `npm test` in `frontend/`
 - After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
 - Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
@@ -65,4 +65,11 @@ examgen/
   2. Set an LLM credential (`ant auth login`, or `ANTHROPIC_API_KEY`), run backend + frontend, generate one exam end to end.
   3. `python scripts/eval.py --course cs350 --runs 10 --out ../docs/eval-results.md` for the resume numbers. Repeat with `--difficulty hard` and `--difficulty challenge`, and tune `LEVELS` guidance where the verified rate drops.
   4. Deploy per `docs/DEPLOY.md` (VPS recommended).
+- **Free local model (tested 2026-12-18, branch `local-llm`):** LM Studio + `qwen/qwen3.5-9b` on the RX 6750 XT (12 GB, Vulkan runtime), ~54 tokens/s.
+  - Run: start LM Studio's server (`lms server start`; it loads the model on first request), then in the backend terminal:
+    `$env:LLM_PROVIDER="openai"; $env:OPENAI_BASE_URL="http://localhost:1234/v1"; $env:OPENAI_API_KEY="local"; $env:LLM_MODEL="qwen/qwen3.5-9b"`
+  - `OpenAILLM` now sends `response_format` as `json_schema` with the reply's schema (LM Studio rejects `json_object`, and uses the schema to constrain output).
+  - Result: works end to end, but slow (~15-19 min per 5-question exam, ~5-10k thinking tokens per question) and weak: a Claude grader judged 3-5 of every 8-9 kept questions fully good. Gemma 4 12B tied on quality at 2.7x slower. Good for free testing; not for the resume eval numbers.
+  - Tightened checking for every model: a verify program must print a computed value (printf conversion), not fixed text; a question that shows x86 instructions (on their own lines or inline) must be checked by an `asm` program containing them; the prompt shows one worked `asm` check (`ASM_EXAMPLE`). `eval.py --save` writes the exams for inspection.
+  - Known: the 12-word copy check misses copies of OCR'd text (Gemma copied Practice Problem 3.35); layout questions are usually wrong and unverifiable.
 - Known gap: Steven's ch.3 PDF ends at book p.277, so sections 3.10.3–3.10.4 (stack protector/canary, needed for one past-exam question) are missing until he adds those pages.
