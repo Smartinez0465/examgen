@@ -3,9 +3,9 @@ import re
 from uuid import uuid4
 
 from app.llm import LLM, LLMError, ProviderError
-from app.schemas import Difficulty, Exam, Question, StyleProfile
+from app.schemas import Difficulty, Exam, Question, StyleProfile, VerifySpec
 from app.store import all_text, list_topics, search
-from app.verify import run_verify
+from app.verify import HARNESS_MARKER, run_verify
 
 # SYSTEM is kept constant across calls (no per-question text) so it is cacheable; caching is not enabled (no cache_control is sent).
 SYSTEM = """You write ONE new exam question for a university course, in the course's style.
@@ -24,6 +24,7 @@ Answer checking, at every difficulty level:
   - language "asm": GNU AT&T x86-64 assembly, then a line `// HARNESS:`, then a C main that calls it and
     prints the result.
   - The program must compute the result from the code in the question, never just print a constant.
+    If the question shows assembly, use language "asm" and include those exact instructions.
   - expected_stdout: exactly what the program prints. Ask for ONE exact value or one line of output, and
     make the answer state that exact output.
   - The program's output must be deterministic: avoid undefined behaviour in C (signed overflow, shifts
@@ -105,6 +106,35 @@ def prints_computed_value(source: str) -> bool:
                for lit in literals)
 
 
+# One AT&T operand: $imm, %reg, label, or disp(%base,%index,scale). Prose like "copies %rax into" fails it.
+_OPERAND = re.compile(r"\$-?\w+|%\w+|-?[\w.]*\((%\w+)?(,%\w+)?(,\d)?\)|-?[\w.]+")
+
+
+def _instructions(text: str) -> set[str]:
+    """x86 instruction lines that touch a register, normalized (case, spacing, comments, labels)."""
+    found = set()
+    for line in text.splitlines():
+        line = re.sub(r"\s*(#|//|;).*$", "", line)      # comments
+        line = re.sub(r"^\s*[\w.]+:", "", line).strip()   # a label in front
+        m = re.fullmatch(r"([a-zA-Z][a-zA-Z0-9]{1,7})\s+(.+)", line)
+        if not m or "%" not in m.group(2):
+            continue
+        ops = [o.strip() for o in re.split(r",(?![^(]*\))", m.group(2))]   # commas inside (...) stay
+        if all(_OPERAND.fullmatch(o) for o in ops):
+            found.add((m.group(1) + " " + ",".join(ops)).lower())
+    return found
+
+
+def runs_question_asm(prompt: str, spec: VerifySpec) -> bool:
+    """If the question shows x86 instructions, the check must assemble and run those exact
+    instructions; a C rewrite of them only shows the model agrees with itself."""
+    shown = _instructions(prompt)
+    if not shown:
+        return True
+    asm, sep, _ = spec.source.partition(HARNESS_MARKER)
+    return spec.language == "asm" and bool(sep) and shown <= _instructions(asm)
+
+
 def _in_topic(section_id: str, topic: str) -> bool:
     return section_id == topic or section_id.startswith(topic + ".")
 
@@ -161,6 +191,10 @@ def _make_question(llm: LLM, verifier, user: str, uploaded: set) -> Question | N
             elif not answer_states_output(q.answer, q.verify.expected_stdout):
                 why = (f"the answer ({q.answer!r}) does not state the program's expected_stdout "
                        f"({q.verify.expected_stdout!r}); the answer must say exactly what the program prints")
+            elif not runs_question_asm(q.prompt, q.verify):
+                why = ("the question shows assembly but the verify program does not run it; use language "
+                       "\"asm\": the question's exact instructions as a function, then `// HARNESS:`, then a C "
+                       "main that calls it with the question's inputs and prints the result")
             elif not prints_computed_value(q.verify.source):
                 why = ("the verify program only prints fixed text, so running it proves nothing; it must "
                        "compute the value from the question's code and print it with a printf conversion "

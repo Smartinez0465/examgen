@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 
 from app import store
-from app.generate import answer_states_output, generate_exam, prints_computed_value, shares_long_run
+from app.generate import (answer_states_output, generate_exam, prints_computed_value, runs_question_asm,
+                          shares_long_run)
 from app.ingest import extract_sections
 from app.llm import FakeLLM
 from app.schemas import Question, QuestionSlot, Section, StyleProfile, VerifyResult, VerifySpec
@@ -227,4 +228,45 @@ def test_program_printing_fixed_text_is_regenerated():
     exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
     assert len(llm.calls) == 2 and len(verifier.calls) == 1
     assert "fixed text" in llm.calls[1][1]
+    assert [x.badge for x in exam.questions] == ["verified"]
+
+
+ASM_PROMPT = """What is in %rax after this runs?
+
+movq $60, %rax        ; start at 60
+.L1:  sarq $3, %rax
+testq %rax, %rax
+jnz .L1
+ret"""
+HARNESS = '// HARNESS:\nlong f(void);\nint main(){printf("%ld\\n", f());}'
+
+
+def _spec(language, source):
+    return VerifySpec(language=language, source=source, expected_stdout="0")
+
+
+@pytest.mark.parametrize("prompt, spec, ok", [
+    # rewriting the question in C only shows the model agrees with itself
+    (ASM_PROMPT, _spec("c", 'int main(){long r=60; do r>>=3; while(r); printf("%ld\\n", r);}'), False),
+    # the real instructions, reformatted (spacing, case, comments, labels) still count
+    (ASM_PROMPT, _spec("asm", ".globl f\nf:\n  MOVQ $60,%rax # start\n.L1:\n  sarq   $3, %rax\n"
+                              "  testq %rax,%rax\n  jnz .L1\n  ret\n" + HARNESS), True),
+    (ASM_PROMPT, _spec("asm", ".globl f\nf:\n movq $60, %rax\n.L1:\n sarq $2, %rax\n testq %rax, %rax\n"
+                              " jnz .L1\n ret\n" + HARNESS), False),   # changed an instruction
+    (ASM_PROMPT, _spec("asm", "f:\n movq $60, %rax\n" + HARNESS.replace("// HARNESS:", "") +
+                              "\n// HARNESS:\n sarq $3, %rax\n testq %rax, %rax"), False),  # must be in the asm part
+    ("What does f(2) return?\nlong f(long x){ return x * 3; }", _spec("c", 'int main(){printf("%d\\n", 6);}'), True),
+    ("Explain why the movq instruction copies %rax into %rbx.", _spec("c", 'int main(){printf("%d\\n", 1);}'), True),
+])
+def test_runs_question_asm(prompt, spec, ok):
+    assert runs_question_asm(prompt, spec) is ok
+
+
+def test_asm_question_checked_by_c_rewrite_is_regenerated():
+    c_rewrite = 'int main(){long r=60; do r>>=3; while(r); printf("%ld\\n", r);}'
+    llm = FakeLLM([q(prompt=ASM_PROMPT, answer="0", expected="0", source=c_rewrite), q()])
+    verifier = StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert len(llm.calls) == 2 and len(verifier.calls) == 1
+    assert "does not run" in llm.calls[1][1]
     assert [x.badge for x in exam.questions] == ["verified"]
