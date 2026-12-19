@@ -7,6 +7,18 @@ from app.schemas import Difficulty, Exam, Question, StyleProfile, VerifySpec
 from app.store import all_text, list_topics, search
 from app.verify import HARNESS_MARKER, run_verify
 
+# One worked "asm" check: small models copy a format from an example far better than from a description.
+# Deliberately unlike any exam question (f(5) = 5*3*4 = 60), so it isn't copied as one.
+ASM_EXAMPLE = """.globl f
+f:
+    leaq (%rdi,%rdi,2), %rax
+    salq $2, %rax
+    ret
+// HARNESS:
+#include <stdio.h>
+long f(long x);
+int main(void) { printf("%ld\\n", f(5)); return 0; }"""
+
 # SYSTEM is kept constant across calls (no per-question text) so it is cacheable; caching is not enabled (no cache_control is sent).
 SYSTEM = """You write ONE new exam question for a university course, in the course's style.
 The request gives, in order: the question slot (kind, points, format), the difficulty level with its
@@ -25,6 +37,8 @@ Answer checking, at every difficulty level:
     prints the result.
   - The program must compute the result from the code in the question, never just print a constant.
     If the question shows assembly, use language "asm" and include those exact instructions.
+    Example "asm" source, for a question asking what f(5) returns (expected_stdout "60"):
+""" + ASM_EXAMPLE + """
   - expected_stdout: exactly what the program prints. Ask for ONE exact value or one line of output, and
     make the answer state that exact output.
   - The program's output must be deterministic: avoid undefined behaviour in C (signed overflow, shifts

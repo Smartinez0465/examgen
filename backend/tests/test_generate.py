@@ -277,3 +277,18 @@ def test_asm_question_checked_by_c_rewrite_is_regenerated():
     assert len(llm.calls) == 2 and len(verifier.calls) == 1
     assert "does not run" in llm.calls[1][1]
     assert [x.badge for x in exam.questions] == ["verified"]
+
+
+def test_asm_example_in_prompt_obeys_the_rules_it_teaches():
+    from app.generate import ASM_EXAMPLE, SYSTEM
+    assert ASM_EXAMPLE in SYSTEM
+    spec = VerifySpec(language="asm", source=ASM_EXAMPLE, expected_stdout="60")
+    assert prints_computed_value(spec.source)
+    assert runs_question_asm("f: leaq (%rdi,%rdi,2), %rax then salq $2, %rax", spec)
+
+
+@pytest.mark.docker
+def test_asm_example_in_prompt_runs_in_the_sandbox():
+    from app.generate import ASM_EXAMPLE
+    from app.verify import run_verify
+    assert run_verify(VerifySpec(language="asm", source=ASM_EXAMPLE, expected_stdout="60")).ok
