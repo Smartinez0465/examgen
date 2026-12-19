@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from app import store
-from app.generate import answer_states_output, generate_exam, shares_long_run
+from app.generate import answer_states_output, generate_exam, prints_computed_value, shares_long_run
 from app.ingest import extract_sections
 from app.llm import FakeLLM
 from app.schemas import Question, QuestionSlot, Section, StyleProfile, VerifyResult, VerifySpec
@@ -18,8 +18,9 @@ def course(tmp_path, monkeypatch):
     store.index_sections("cs350", extract_sections(FIXTURE))
 
 
-def q(prompt="What does this switch print for x = 2?", answer="7", verify=True, expected="7") -> str:
-    spec = VerifySpec(language="c", source="int main(){puts(\"7\");}", expected_stdout=expected) if verify else None
+def q(prompt="What does this switch print for x = 2?", answer="7", verify=True, expected="7",
+      source='int main(){printf("%d\\n", 3 + 4);}') -> str:
+    spec = VerifySpec(language="c", source=source, expected_stdout=expected) if verify else None
     return Question(id="x", kind="k", points=1, prompt=prompt, answer=answer,
                     source_section="3.6.8", verify=spec).model_dump_json()
 
@@ -205,3 +206,25 @@ def test_llm_error_on_first_attempt_then_success_is_kept():
     assert [x.badge for x in exam.questions] == ["verified"]
     assert len(llm.calls) == 3 and len(verifier.calls) == 1   # 2 raw calls for the invalid reply + 1 regeneration
     assert "not a valid question" in llm.calls[2][1]
+
+
+@pytest.mark.parametrize("source, ok", [
+    ('int main(){printf("30");}', False),                       # the answer as fixed text
+    ('int main(){puts("7");}', False),
+    ('int main(){printf("+0  Saved %%rbp\\n-16 sum\\n");}', False),   # %% is a literal percent sign
+    ('int main(){printf("%ld\\n", f(3));}', True),
+    ('int main(){long r=60; printf("final %lld\\n", r);}', True),
+    ('f:\n movq %rdi, %rax\n ret\n// HARNESS:\nint main(){printf("%lx\\n", f(5));}', True),
+    ('g:\n movb %dil, %cl\n// HARNESS:\nint main(){puts("5");}', False),  # registers outside "..." don't count
+])
+def test_prints_computed_value(source, ok):
+    assert prints_computed_value(source) is ok
+
+
+def test_program_printing_fixed_text_is_regenerated():
+    # printf("7") always "passes" the sandbox, so it proves nothing about the answer
+    llm, verifier = FakeLLM([q(source='int main(){printf("7");}'), q()]), StubVerifier([True])
+    exam = generate_exam("cs350", ONE_SLOT, ["3.6.8"], llm, verifier)
+    assert len(llm.calls) == 2 and len(verifier.calls) == 1
+    assert "fixed text" in llm.calls[1][1]
+    assert [x.badge for x in exam.questions] == ["verified"]

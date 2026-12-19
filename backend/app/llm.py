@@ -28,7 +28,7 @@ def _strip_fences(text: str) -> str:
 
 class BaseLLM(ABC):
     @abstractmethod
-    def _raw(self, system: str, user: str) -> str: ...
+    def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str: ...
 
     def complete_json(self, system: str, user: str, schema: type[T]) -> T:
         system = (
@@ -37,7 +37,7 @@ class BaseLLM(ABC):
         )
         prompt = user
         for attempt in range(2):
-            reply = self._raw(system, prompt)
+            reply = self._raw(system, prompt, schema)
             try:
                 return schema.model_validate_json(_strip_fences(reply))
             except (ValidationError, ValueError) as e:
@@ -55,7 +55,7 @@ class FakeLLM(BaseLLM):
         self.responses = list(responses)
         self.calls: list[tuple[str, str]] = []
 
-    def _raw(self, system: str, user: str) -> str:
+    def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str:
         self.calls.append((system, user))
         if not self.responses:
             raise LLMError("FakeLLM ran out of responses")
@@ -69,7 +69,7 @@ class AnthropicLLM(BaseLLM):
         self.client = client or anthropic.Anthropic()
         self.model = os.environ.get("LLM_MODEL", "claude-opus-5-5")
 
-    def _raw(self, system: str, user: str) -> str:
+    def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str:
         import anthropic
 
         try:
@@ -87,20 +87,25 @@ class AnthropicLLM(BaseLLM):
 
 
 class OpenAILLM(BaseLLM):
-    def __init__(self):
+    """OpenAI, or any server speaking its API: set OPENAI_BASE_URL for a local model (LM Studio, Ollama)."""
+
+    def __init__(self, *, client=None):   # client: test seam, skips the real SDK client
         import openai
 
-        self.client = openai.OpenAI()
+        self.client = client or openai.OpenAI()
         self.model = os.environ.get("LLM_MODEL", "gpt-5")
 
-    def _raw(self, system: str, user: str) -> str:
+    def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str:
         import openai
 
         try:
             resp = self.client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                response_format={"type": "json_object"},
+                # json_schema, not json_object: LM Studio only accepts this, and local servers use it to
+                # constrain decoding so even a small model can only emit JSON of this shape
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": schema.__name__, "schema": schema.model_json_schema()}},
             )
         except openai.OpenAIError as e:
             raise ProviderError(f"OpenAI API error: {e}") from e

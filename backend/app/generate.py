@@ -95,6 +95,16 @@ def answer_states_output(answer: str, expected_stdout: str) -> bool:
     return bool(exp) and re.search(rf"(?<![\w.+-]){re.escape(exp)}(?!\w|[.,]\d)", _norm(answer)) is not None
 
 
+def prints_computed_value(source: str) -> bool:
+    """True if a C string literal in the program holds a printf conversion (%d, %ld, %lx, ...).
+    A program that only prints fixed text, like printf("30"), always matches its own key,
+    so running it proves nothing."""
+    # ponytail: printf("%d", 30) still slips through; running the question's own code is the upgrade
+    literals = re.findall(r'"((?:[^"\\\n]|\\.)*)"', source)
+    return any(re.search(r"%[-+ #0-9.*]*(?:hh|h|ll|l|z|j|t)?[diouxXcs]", lit.replace("%%", ""))
+               for lit in literals)
+
+
 def _in_topic(section_id: str, topic: str) -> bool:
     return section_id == topic or section_id.startswith(topic + ".")
 
@@ -151,6 +161,10 @@ def _make_question(llm: LLM, verifier, user: str, uploaded: set) -> Question | N
             elif not answer_states_output(q.answer, q.verify.expected_stdout):
                 why = (f"the answer ({q.answer!r}) does not state the program's expected_stdout "
                        f"({q.verify.expected_stdout!r}); the answer must say exactly what the program prints")
+            elif not prints_computed_value(q.verify.source):
+                why = ("the verify program only prints fixed text, so running it proves nothing; it must "
+                       "compute the value from the question's code and print it with a printf conversion "
+                       "such as %d or %ld")
             else:
                 r = verifier(q.verify)
                 if r.ok:

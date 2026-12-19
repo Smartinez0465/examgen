@@ -78,3 +78,25 @@ def test_anthropic_refusal_becomes_llm_error():
     llm = AnthropicLLM(client=SimpleNamespace(beta=SimpleNamespace(messages=Messages())))
     with pytest.raises(LLMError, match="refused"):
         llm.complete_json("s", "u", StyleProfile)
+
+
+def test_openai_sends_the_reply_schema_as_json_schema():
+    # LM Studio rejects response_format json_object; json_schema also lets it constrain the output
+    from types import SimpleNamespace
+
+    from app.llm import OpenAILLM
+
+    sent = {}
+
+    class Completions:
+        def create(self, **kw):
+            sent.update(kw)
+            msg = SimpleNamespace(content='{"slots":[]}')
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    llm = OpenAILLM(client=SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
+    assert llm.complete_json("s", "u", StyleProfile).slots == []
+    fmt = sent["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == "StyleProfile"
+    assert fmt["json_schema"]["schema"] == StyleProfile.model_json_schema()

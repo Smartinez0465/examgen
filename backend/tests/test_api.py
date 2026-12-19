@@ -14,7 +14,7 @@ PROFILE = StyleProfile(slots=[QuestionSlot(kind="trace", points=10, description=
 
 
 def q(answer="7", verify=True, prompt="What does this switch print for x = 2?") -> str:
-    spec = VerifySpec(language="c", source="x", expected_stdout="7") if verify else None
+    spec = VerifySpec(language="c", source='int main(){printf("%d\\n", 3 + 4);}', expected_stdout="7") if verify else None
     return Question(id="x", kind="k", points=1, prompt=prompt,
                     answer=answer, source_section="3.6.8", verify=spec).model_dump_json()
 
@@ -111,7 +111,7 @@ def test_provider_error_during_generation_is_502(env):
     client, state = env
     upload(client, "/courses/cs350/materials")
     class Down(FakeLLM):
-        def _raw(self, system, user):
+        def _raw(self, system, user, schema):
             raise ProviderError("Anthropic API error: rate limited")
     state["llm"] = Down([])
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})

@@ -1,6 +1,6 @@
 """Generate N exams for a course and report quality metrics. Run from backend/:
 python scripts/eval.py --course cs350 --runs 10 [--topics 3.6.7,3.6.8] [--difficulty hard]
-    [--out ../docs/eval-results.md]
+    [--out ../docs/eval-results.md] [--save exams.jsonl]
 """
 import argparse
 import sys
@@ -68,6 +68,7 @@ def main() -> None:
     ap.add_argument("--topics", help="comma-separated topic ids (default: all)")
     ap.add_argument("--difficulty", choices=get_args(Difficulty), default="standard")
     ap.add_argument("--out", help="also write the summary table as Markdown to this path")
+    ap.add_argument("--save", help="also write every exam, answer key included, as JSON lines to this path")
     a = ap.parse_args()
 
     saved = store.DATA_DIR / "courses" / a.course / "profile.json"
@@ -91,6 +92,9 @@ def main() -> None:
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(f"# Eval results: {a.course}, {a.runs} runs\n\n{table}")
+    if a.save:
+        Path(a.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.save).write_text("".join(e.model_dump_json() + "\n" for e in exams), encoding="utf-8")
 
 
 if __name__ == "__main__":
