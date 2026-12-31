@@ -8,6 +8,8 @@ The first course it was built and tested on is x86-64 assembly (CS:APP 3rd ed., 
 
 ## How it works
 
+Students sign up or log in (Supabase email and password) before using the app. Each student's courses and exams are private to their account. Visitors who aren't logged in see a welcome page that explains the steps.
+
 ```
  textbook PDF / slides / screenshots          past exam
               │                                   │
@@ -47,6 +49,7 @@ Every question records the textbook section it came from (for example `3.6.8`), 
   - a check must print a value it computed;
   - if a question shows assembly, the check must run those exact instructions, linked to a C test harness.
 - **The sandbox is deliberately strict:** `--network none`, a 5-second timeout, 256 MB of memory, a read-only root filesystem, and a container that is removed after each run.
+- **Login is checked on the server.** Every API route except `GET /difficulties` needs a Supabase access token, which the backend verifies with Supabase. Courses and exams are stored under the user's id, so another user's exam id returns 404, just like a missing one. Only Supabase's publishable key is used.
 - **The LLM is replaceable.** All model calls go through `backend/app/llm.py`. It supports Anthropic, OpenAI, and any OpenAI-compatible server, including a model running locally in LM Studio. Every reply is validated against a Pydantic schema; OpenAI-compatible servers are also given the schema so they can enforce it while generating.
 - **Tests never call a real model.** The suite uses a fake LLM, so it's fast, free and deterministic.
 
@@ -68,7 +71,22 @@ The checks above came out of that review. When they were replayed on the earlier
 
 ## Running it locally
 
-You need Python 3.12+, Node 20+, Docker, and [Tesseract OCR](https://github.com/tesseract-ocr/tesseract). No course material is included in this repo; bring your own PDFs.
+You need Python 3.12+, Node 20+, Docker, [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), and a free [Supabase](https://supabase.com) project for logins. No course material is included in this repo; bring your own PDFs.
+
+### Supabase setup
+
+| Variable | Used by | Value |
+|---|---|---|
+| `SUPABASE_URL` | backend (runtime) | `https://<project-ref>.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | backend (runtime) | `sb_publishable_...` |
+| `VITE_SUPABASE_URL` | frontend (build time) | same URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | frontend (build time) | same publishable key |
+
+- Find them in the Supabase dashboard under **Project Settings → API keys** (the project URL is also shown by the **Connect** button). Use the **publishable** key only, never a secret or service-role key.
+- In **Authentication → URL Configuration**, set the **Site URL** to the address the app is served from and add it to **Redirect URLs** (locally `http://localhost:5173`). The sign-up confirmation email links back there.
+- For local development, put the two `VITE_` lines in `frontend/.env.local` (git-ignored) and set the two backend variables in the backend terminal. Without them the login cannot work.
+
+### Run
 
 ```bash
 # sandbox image
@@ -103,9 +121,15 @@ python scripts/eval.py --course cs350 --runs 10 --difficulty hard --out ../docs/
 ## Tests
 
 ```bash
-cd backend && python -m pytest            # 105 tests, fake LLM, no network
+cd backend && python -m pytest            # 113 tests, fake LLM and fake login, no network
 cd backend && python -m pytest -m docker  # 10 sandbox tests (needs Docker and the sandbox image)
-cd frontend && npm test                   # 10 tests
+cd frontend && npm test                   # 29 tests
+```
+
+On Windows, Smart App Control can block the native libraries in the backend virtual environment. Run the backend tests in the app's Docker image instead (build it first, see `docs/DEPLOY.md`), from the repo root in PowerShell:
+
+```powershell
+docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"
 ```
 
 ## Stack
@@ -119,7 +143,7 @@ backend/app/       ingest · store · profile · generate · verify · llm · ap
 backend/sandbox/   Dockerfile for the gcc sandbox
 backend/scripts/   eval.py
 backend/tests/
-frontend/src/      Upload → Review → Topics → Exam → Key
+frontend/src/      Welcome + login → Upload → Review → Topics → Exam → Key
 docs/              design, build plan, deploy guide
 ```
 
@@ -127,7 +151,7 @@ docs/              design, build plan, deploy guide
 
 ## Known limitations
 
-- The app has no user accounts. Run it behind a proxy with authentication if it's reachable from the internet (see `docs/DEPLOY.md`).
+- Anyone who can reach the app can sign up and spend the server's LLM key; there are no per-user quotas. Turn off new sign-ups in Supabase or restrict access if it's reachable from the internet (see `docs/DEPLOY.md`).
 - The copy check can miss text copied from OCR'd pages, because OCR introduces small errors.
 - Questions about memory layout can't be run, so they stay `unverified`; small models often get them wrong.
 

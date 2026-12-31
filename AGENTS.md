@@ -41,7 +41,7 @@ examgen/
 - **Steven is learning while building.** When you write or change code, explain how it works and why: the concepts, not just the diff. Thorough explanations with worked reasoning beat short summaries. Prefer walking him through a step over silently doing it all.
 - His setup: VS Code, terminal inside the editor, `.venv` in `backend/`.
 
-## Current status (2026-12-18)
+## Current status (2026-12-30)
 - [x] Design approved, plan written.
 - [x] **Tasks 1–10 implemented**, each reviewed, plus a whole-branch review and fix wave.
 - [x] **Refinement plan** (`docs/2026-12-18-refinement-plan.md`) done and merged to `master`:
@@ -52,10 +52,15 @@ examgen/
   - 25 MB upload limit
   - **difficulty levels** `standard` / `hard` / `challenge` (`LEVELS` in `generate.py`, `GET /difficulties`, a selector on the Topics page, `eval.py --difficulty`)
   - deploy polish
+- [x] **Accounts, welcome page and logo** (`docs/superpowers/specs/2026-12-30-accounts-welcome-design.md`), done on branch `accounts-welcome`:
+  - Supabase sign-up/login; every route except `GET /difficulties` needs a bearer token (`backend/app/auth.py`)
+  - courses and exams are stored per user id; data saved before accounts existed is not visible to any account
+  - welcome page with "How it works", login card, robot logo
+  - config: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (backend); `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (frontend build, Docker `--build-arg`). Publishable key only; set the Site URL and redirect URLs in Supabase (see `docs/DEPLOY.md`)
 - Tests:
-  - backend 105: `python -m pytest`
+  - backend 113: `python -m pytest`. On Steven's PC, Smart App Control blocks the native venv, so run them in Docker from the repo root (PowerShell): `docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"`
   - Docker sandbox 10: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
-  - frontend 10: `npm test` in `frontend/`
+  - frontend 29: `npm test` in `frontend/`
 - After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
 - Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
 - [ ] **Steven's steps (need his accounts/files):**

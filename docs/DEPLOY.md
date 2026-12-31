@@ -4,15 +4,23 @@
 
 The sandbox runs generated C through the host's Docker daemon, so the host needs Docker.
 
+Logins use Supabase. From the dashboard (**Project Settings → API keys**) you need the project URL and
+the **publishable** key (never a secret or service-role key). Both are public: the build compiles them into
+the frontend, and the server needs them at runtime too.
+
 ```bash
 # install Docker, then:
 git clone <your-repo> examgen && cd examgen
 docker build -t examgen-sandbox backend/sandbox
-docker build -t examgen .
+SB_URL='https://<project-ref>.supabase.co'   # your project URL
+SB_KEY='sb_publishable_...'                  # publishable key only
+docker build -t examgen --build-arg VITE_SUPABASE_URL="$SB_URL" \
+  --build-arg VITE_SUPABASE_PUBLISHABLE_KEY="$SB_KEY" .
 # secrets live in a file (never in git); create it mode 600 first, then enter the key
 # without echo so it stays out of shell history and `ps`
 install -m 600 /dev/null examgen.env
 read -rs -p 'Anthropic API key: ' K && printf 'ANTHROPIC_API_KEY=%s\n' "$K" > examgen.env && unset K
+printf 'SUPABASE_URL=%s\nSUPABASE_PUBLISHABLE_KEY=%s\n' "$SB_URL" "$SB_KEY" >> examgen.env
 docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock -v examgen-data:/data \
   --env-file examgen.env examgen
@@ -24,9 +32,17 @@ Optional env (in the same env file): `LLM_PROVIDER`, `LLM_MODEL`. The image inst
 `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) works out of the box; for a local (non-Docker)
 install run `pip install ".[openai]"` in `backend/` first.
 
-**Warning: the app has no authentication.** Anyone who can reach the port can spend your LLM
-key. The command above binds port 8080 to localhost only; put a reverse proxy with TLS and basic
-auth in front (e.g. Caddy `basicauth`), and/or restrict access with a firewall / IP allowlist.
+The command above binds port 8080 to localhost only; put a reverse proxy with TLS in front (e.g.
+Caddy). Don't add HTTP basic auth at the proxy: it uses the same `Authorization` header as the app's
+login token, so the API calls would fail.
+
+Then, in Supabase → **Authentication → URL Configuration**, set the **Site URL** to the deployed
+address (e.g. `https://exams.example.com`) and add it to **Redirect URLs**, so the sign-up confirmation
+email links back to your app.
+
+**Warning:** anyone who can reach the app can sign up and spend your LLM key (there are no per-user
+quotas). Once your users have accounts, turn off new sign-ups in Supabase (Authentication settings), and/or
+restrict access with a firewall / IP allowlist.
 
 ## 2. Security note
 
@@ -43,8 +59,9 @@ a custom image). That is fiddly; use the VPS path instead.
 ```bash
 fly launch --no-deploy --copy-config
 fly volumes create examgen_data --size 1
-# create examgen.env exactly as in section 1 (mode 600, key entered without echo), then:
+# create examgen.env as in section 1 (mode 600, key entered without echo, plus the two SUPABASE_ lines), then:
 fly secrets import < examgen.env
 fly secrets set LLM_PROVIDER=anthropic   # not a secret, fine on the command line
-fly deploy
+fly deploy --build-arg VITE_SUPABASE_URL='https://<project-ref>.supabase.co' \
+  --build-arg VITE_SUPABASE_PUBLISHABLE_KEY='sb_publishable_...'
 ```
