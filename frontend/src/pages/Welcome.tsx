@@ -41,7 +41,7 @@ export default function Welcome({ onSignUp, onLogIn }: { onSignUp: () => void; o
 
         <section>
           <h2>How it works</h2>
-          <ol className="steps">
+          <ol className="steps" role="list">
             {STEPS.map((s) => (
               <li key={s.title} className="card">
                 <svg className="step-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={s.icon} /></svg>
