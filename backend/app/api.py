@@ -16,12 +16,33 @@ from app import store
 from app.auth import current_user
 from app.generate import LEVELS, generate_exam
 from app.ingest import extract_sections, extract_text
+from app.limits import RateLimiter
 from app.llm import LLMError, get_llm
 from app.profile import DEFAULT_PROFILE, build_style_profile
 from app.schemas import Difficulty, Exam, StyleProfile
 from app.verify import run_verify
 
 app = FastAPI(title="ExamGen")
+generate_limit = RateLimiter(10, 3600)
+upload_limit = RateLimiter(20, 3600)
+
+
+@app.middleware("http")
+async def require_bearer(request: Request, call_next):
+    # turns anonymous requests away before their body is read; current_user still checks the token
+    path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))   # path inside this app
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if path != "/difficulties" and (scheme.lower() != "bearer" or not token.strip()):
+        return JSONResponse(status_code=401, content={"detail": "not logged in"})
+    return await call_next(request)
+
+
+def _limit_generate(user: str = Depends(current_user)):
+    generate_limit.check(user)
+
+
+def _limit_upload(user: str = Depends(current_user)):
+    upload_limit.check(user)
 
 
 @app.exception_handler(LLMError)
@@ -89,7 +110,7 @@ def _load_exam(user: str, exam_id: str) -> Exam:
         raise HTTPException(404, "exam not found")
 
 
-@app.post("/courses/{course_id}/materials")
+@app.post("/courses/{course_id}/materials", dependencies=[Depends(_limit_upload)])
 def upload_materials(course_id: str, files: list[UploadFile], user: str = Depends(current_user)):
     _valid(course_id)
     sections = []
@@ -101,7 +122,7 @@ def upload_materials(course_id: str, files: list[UploadFile], user: str = Depend
     return {"sections": len(sections)}
 
 
-@app.post("/courses/{course_id}/past-exam")
+@app.post("/courses/{course_id}/past-exam", dependencies=[Depends(_limit_upload)])
 def upload_past_exam(course_id: str, file: UploadFile, user: str = Depends(current_user),
                      llm=Depends(get_llm)) -> StyleProfile:
     _valid(course_id)
@@ -131,7 +152,7 @@ class ExamRequest(BaseModel):
     difficulty: Difficulty = "standard"
 
 
-@app.post("/courses/{course_id}/exams")
+@app.post("/courses/{course_id}/exams", dependencies=[Depends(_limit_generate)])
 def create_exam(course_id: str, req: ExamRequest, user: str = Depends(current_user),
                 llm=Depends(get_llm), verifier=Depends(get_verifier)) -> Exam:
     _valid(course_id)

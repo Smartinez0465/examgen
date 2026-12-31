@@ -16,7 +16,8 @@ def test_root_serves_static_and_mounts_api(tmp_path, monkeypatch):
 
     c = TestClient(build_root())
     assert "hi" in c.get("/").text
-    assert c.get("/api/courses/x/topics").json() == []
+    assert c.get("/api/courses/x/topics", headers={"Authorization": "Bearer test"}).json() == []
+    assert c.get("/api/courses/x/topics").status_code == 401   # early 401 works when mounted too
 
 
 SECURITY_HEADERS = {
