@@ -4,6 +4,15 @@ import Brand from "../Brand";
 
 type Mode = "signup" | "login";
 
+// Mirrors the Supabase password setting, which is what actually enforces it.
+export const PASSWORD_RULES: { label: string; test: (p: string) => boolean }[] = [
+  { label: "At least 6 characters", test: (p) => p.length >= 6 },
+  { label: "A lowercase letter", test: (p) => /[a-z]/.test(p) },
+  { label: "A capital letter", test: (p) => /[A-Z]/.test(p) },
+  { label: "A number", test: (p) => /[0-9]/.test(p) },
+  { label: "A symbol (like ! @ # $)", test: (p) => /[!@#$%^&*()_+\-=[\]{};'\\:"|<>?,./`~]/.test(p) },
+];
+
 export default function AuthCard({ mode: initial, notice, onBack }: { mode: Mode; notice?: string; onBack: () => void }) {
   const [mode, setMode] = useState(initial);
   const [email, setEmail] = useState("");
@@ -12,6 +21,7 @@ export default function AuthCard({ mode: initial, notice, onBack }: { mode: Mode
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const signup = mode === "signup";
+  const weak = signup && !PASSWORD_RULES.every((r) => r.test(password));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -52,10 +62,25 @@ export default function AuthCard({ mode: initial, notice, onBack }: { mode: Mode
               </label>
               <label>Password
                 <input type="password" required minLength={6} autoComplete={signup ? "new-password" : "current-password"}
+                  aria-describedby={signup ? "password-rules" : undefined}
                   value={password} onChange={(e) => setPassword(e.target.value)} />
               </label>
+              {signup && (
+                <ul id="password-rules" className="rules" aria-label="Password rules" aria-live="polite">
+                  {PASSWORD_RULES.map(({ label, test }) => {
+                    const ok = test(password);
+                    return (
+                      <li key={label} className={ok ? "met" : undefined} aria-atomic="true">
+                        <span aria-hidden="true">{ok ? "✓" : "○"} </span>
+                        <span className="rule-label">{label}</span>
+                        <span className="sr-only">{ok ? ", met" : ", not met"}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {error && <p className="error" role="alert">{error}</p>}
-              <button className="btn" disabled={busy}>{signup ? "Sign up" : "Log in"}</button>
+              <button className="btn" disabled={busy || weak}>{signup ? "Sign up" : "Log in"}</button>
             </form>
           )}
           <div className="actions">
