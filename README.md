@@ -128,7 +128,7 @@ Choosing a model:
 | Local model (LM Studio, free) | `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=http://localhost:1234/v1`, `OPENAI_API_KEY=local`, `LLM_MODEL=qwen/qwen3.5-9b` |
 | Google Gemini (free tier) | `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `OPENAI_API_KEY=<your Gemini key>`, `LLM_MODEL=gemini-3.6-flash` |
 
-Gemini's free tier allows 20 requests per model per day (per project, reset at midnight Pacific time), and Google may use free-tier requests, including your uploaded pages, to improve its models. `gemini-4-hydrogen` also works with these settings, but it is slower and has the same daily limit. Using Gemini does not change verification: the `verified` badge still comes only from running code in the sandbox.
+Gemini's free tier allows 20 requests per model per day (per project, reset at midnight Pacific time), and Google may use free-tier requests, including your uploaded pages, to improve its models. `gemini-4-hydrogen` is slower, has the same daily limit, and did not finish an exam in our test. Using Gemini does not change verification: the `verified` badge still comes only from running code in the sandbox.
 
 To run the evaluation:
 
