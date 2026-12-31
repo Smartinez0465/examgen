@@ -134,13 +134,21 @@ These would make it a failure even if it technically works:
 - **Keeping the pages:** today the uploaded PDFs are only read and then discarded. To render pages later, the material files are kept in the student's own private course folder. A section needs to record which file it came from as well as its page.
 - **The AI sees the image:** `llm.py` gains a way to send images alongside the text, for the OpenAI-style and Anthropic providers. `FakeLLM` records the images it was given so tests can check them.
 - **A model that can't see images:** if the provider rejects images, page-picture questions fail with a clear message ("This AI model can't read images; choose other question types") instead of a vague error. The local Qwen model may be in this case.
-- **Badge:** ○ unverified, because nothing runs.
+- **Badge:** ✅ only when the page shows code and the question is run-checked; otherwise ○ unverified after the AI double-check (see Answer checking).
 
-**Answer checking:**
+**Answer checking** (owner's decision, 2026-12-30: check everything that can be run, double-check the rest with a second AI pass):
 - **Multiple choice** gets ✅ only if the sandbox output equals the text of the correct option.
 - **Open ended and fill in the blank** are verified as open ended is today.
-- **True/False, select-all and page picture** are ○ unverified: one program run can't confirm several claims at once, and a picture question has nothing to run. Their unverified status is shown honestly.
+- **True/False** gets ✅ when the statement is about a value code computes ("after these instructions `%rax` holds 12"). The question carries the claimed value; the sandbox program prints the real value; the key must be "true" exactly when they are equal. If the key disagrees with what ran, the question is rejected, as today.
+- **Select all** gets ✅ when every option is a claim about a computed value. The program prints one line per option, in order, and the key must be exactly the set of options whose claim matches its line.
+- **Page picture** gets ✅ only when the page shows code and the question is checked like multiple choice. Questions about a diagram, table or prose have nothing to run.
+- **Everything that can't be run gets an AI double-check:** a separate request asks the model to answer the question without seeing the key (for page pictures, with the image). If its answer differs from the key, the question is rewritten once, then dropped, the same rule as a failed sandbox check. If it agrees, the badge stays ○ unverified and the key shows "double-checked by a second AI pass". This never earns ✅: ✅ means code ran. It costs one extra request per such question, which is part of why an exam is capped at 60 questions.
 - **Old exams** saved without a `format` are read as open ended.
+
+**What counts toward the score** (owner's decision):
+- Multiple choice, True/False, select all and page picture always count, checked or double-checked.
+- Open ended and fill in the blank count when ✅ verified, as today. Unverified ones are shown with the key but left out of the score, because exact matching on free text marks correctly reworded answers wrong.
+- The result page shows the score out of the counted questions, and says how many weren't counted and why.
 
 ---
 
@@ -182,6 +190,10 @@ These would make it a failure even if it technically works:
   - **The owner:** when sharing an exam, they can include their own best score (off by default).
   - **A friend who takes it:** after their result, they choose "Share my score with Name#TAG" or "Keep it hidden" (hidden by default), and can change it later.
   - **Who sees a score:** only the people it was explicitly shared with.
+  - **Two ways to share a score** (owner's decision), offered wherever a score can be shared:
+    - **"Share this score":** one attempt's score, fixed at that moment. It never updates when the student tries again.
+    - **"Keep sharing my scores on this exam":** the friend always sees the student's latest and best score on that exam, including future attempts. The student opts into this explicitly, so later attempts are shown by their choice.
+  - Either kind can be withdrawn at any time by the student who shared it, and switched from one kind to the other. Withdrawing hides the score at once.
 - **Unfriending:** removing a friend stops new shares between you. Exams already shared stay shared. This is the owner's call; it is the simplest rule and it's easy to understand.
 
 **Score history**
