@@ -1,18 +1,14 @@
 import { levelLabel, type Badge as BadgeKind, type Exam, type GradeResult } from "../api";
 
-const BADGES: Record<BadgeKind, { label: string; color: string }> = {
-  verified: { label: "Verified", color: "#2e7d32" },
-  unverified: { label: "Unverified", color: "#757575" },
-  rejected: { label: "Rejected", color: "#c62828" },
+// Colors are in index.css: the CSP (style-src 'self') keeps styles out of the markup.
+const BADGES: Record<BadgeKind, string> = {
+  verified: "Verified",
+  unverified: "Unverified",
+  rejected: "Rejected",
 };
 
 function Badge({ kind }: { kind: BadgeKind }) {
-  const { label, color } = BADGES[kind];
-  return (
-    <span data-badge={kind} style={{ background: color, color: "#fff", padding: "2px 8px", borderRadius: 4, fontSize: 12 }}>
-      {label}
-    </span>
-  );
+  return <span className="badge" data-badge={kind}>{BADGES[kind]}</span>;
 }
 
 export default function Key({ exam, result, onNext }: { exam: Exam; result: GradeResult; onNext: () => void }) {

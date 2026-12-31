@@ -2,11 +2,14 @@ from pathlib import Path
 
 import pymupdf
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import store
+from app import api, store
 from app.api import app, get_llm, get_verifier
-from app.llm import FakeLLM, LLMError, ProviderError
+from app.auth import current_user
+from app.limits import RateLimiter
+from app.llm import BusyError, FakeLLM, LLMError, ProviderError
 from app.schemas import Question, QuestionSlot, StyleProfile, VerifyResult, VerifySpec
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ch3_sample.pdf"
@@ -22,10 +25,15 @@ def q(answer="7", verify=True, prompt="What does this switch print for x = 2?") 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DATA_DIR", tmp_path)
-    state = {"llm": FakeLLM([]), "verify": lambda spec: VerifyResult(ok=True, stdout="7", reason="")}
+    state = {"llm": FakeLLM([]), "verify": lambda spec: VerifyResult(ok=True, stdout="7", reason=""),
+             "user": "user-a"}
+    app.dependency_overrides[current_user] = lambda: state["user"]
     app.dependency_overrides[get_llm] = lambda: state["llm"]
     app.dependency_overrides[get_verifier] = lambda: (lambda spec: state["verify"](spec))
-    yield TestClient(app), state
+    for limit in (api.generate_limit, api.upload_limit):
+        limit._hits.clear()   # module-level counts would leak between tests
+    # the early-401 middleware only wants a Bearer header; the override above stands in for the real check
+    yield TestClient(app, headers={"Authorization": "Bearer test"}), state
     app.dependency_overrides.clear()
 
 
@@ -118,6 +126,18 @@ def test_provider_error_during_generation_is_502(env):
     assert r.status_code == 502 and "rate limited" in r.json()["detail"]
 
 
+def test_busy_llm_returns_503(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    class Busy(FakeLLM):
+        def _raw(self, system, user, schema):
+            raise BusyError("x")
+    state["llm"] = Busy([])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 503
+    assert r.json()["detail"] == "The AI service is busy or has reached its usage limit. Try again later."
+
+
 def test_empty_results_are_errors(env):
     client, state = env
     r = upload(client, "/courses/cs350/materials", data=pdf("Just prose here, nothing that looks like a numbered heading."))
@@ -136,13 +156,13 @@ def test_corrupt_files(env, tmp_path):
     r = upload(client, "/courses/cs350/past-exam", name="exam.png", data=b"not a png")
     assert r.status_code == 422 and r.json()["detail"] == "could not read .png file"
     upload(client, "/courses/cs350/materials")
-    (tmp_path / "courses" / "cs350").mkdir(parents=True)
-    (tmp_path / "courses" / "cs350" / "profile.json").write_text("{broken")
+    (tmp_path / "courses" / "user-a" / "cs350").mkdir(parents=True)
+    (tmp_path / "courses" / "user-a" / "cs350" / "profile.json").write_text("{broken")
     state["llm"] = FakeLLM([q()])
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
     assert r.status_code == 200 and r.json()["questions"][0]["kind"] == "trace"   # DEFAULT_PROFILE slot 1
-    (tmp_path / "exams").mkdir(exist_ok=True)
-    (tmp_path / "exams" / "bad.json").write_text("{broken")
+    (tmp_path / "exams" / "user-a").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "exams" / "user-a" / "bad.json").write_text("{broken")
     assert client.get("/exams/bad/key").status_code == 404
 
 
@@ -214,3 +234,90 @@ def test_difficulty_passes_through(env):
     assert r.json()["difficulty"] == "standard"
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1, "difficulty": "impossible"})
     assert r.status_code == 422
+
+
+def test_users_are_isolated(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    one_slot = StyleProfile(slots=[QuestionSlot(kind="mine", points=3, description="user-a style")])
+    state["llm"] = FakeLLM([one_slot.model_dump_json()])
+    upload(client, "/courses/cs350/past-exam", data=pdf(PAST))
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.json()["questions"][0]["kind"] == "mine"
+    exam_id = r.json()["id"]
+
+    state["user"] = "user-b"
+    assert client.get("/courses/cs350/topics").json() == []
+    assert client.get(f"/exams/{exam_id}/key").status_code == 404
+    assert client.post(f"/exams/{exam_id}/grade", json={"answers": {}}).status_code == 404
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 200
+    assert r.json()["questions"][0]["kind"] == "trace"   # DEFAULT_PROFILE, not user-a's
+
+
+def test_exam_keeps_plain_course_id(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([q()])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.json()["course_id"] == "cs350"
+    assert client.get(f"/exams/{r.json()['id']}/key").json()["course_id"] == "cs350"
+
+
+def test_routes_need_login(env):
+    client, _ = env
+    def reject():
+        raise HTTPException(401, "rejected by current_user")
+    app.dependency_overrides[current_user] = reject   # a header gets past the middleware; routes must still check
+    body = {"topic_ids": ["3.6.8"], "num_questions": 1}
+    responses = [
+        client.get("/courses/cs350/topics"),
+        upload(client, "/courses/cs350/materials"),
+        upload(client, "/courses/cs350/past-exam"),
+        client.post("/courses/cs350/exams", json=body),
+        client.get("/exams/e/key"),
+        client.post("/exams/e/grade", json={"answers": {}}),
+    ]
+    assert [r.status_code for r in responses] == [401] * 6
+    assert {r.json()["detail"] for r in responses} == {"rejected by current_user"}
+    assert client.get("/difficulties").status_code == 200
+
+
+def test_missing_bearer_is_401_before_route(env):
+    client, _ = env
+    del app.dependency_overrides[current_user]
+    del client.headers["Authorization"]
+    r = upload(client, "/courses/cs350/materials")
+    assert r.status_code == 401 and r.json() == {"detail": "not logged in"}
+    assert client.get("/difficulties").status_code == 200
+    r = client.get("/courses/cs350/topics", headers={"Authorization": "Basic x"})
+    assert r.status_code == 401 and r.json() == {"detail": "not logged in"}
+
+
+def test_bearer_scheme_is_case_insensitive(env):
+    client, _ = env
+    assert client.get("/courses/cs350/topics", headers={"Authorization": "bEaReR x"}).status_code == 200
+
+
+def test_generate_limit_returns_429(env, monkeypatch):
+    client, state = env
+    monkeypatch.setattr(api, "generate_limit", RateLimiter(1, 3600))
+    upload(client, "/courses/cs350/materials")
+    state["llm"] = FakeLLM([q(), q()])
+    body = {"topic_ids": ["3.6.8"], "num_questions": 1}
+    assert client.post("/courses/cs350/exams", json=body).status_code == 200
+    r = client.post("/courses/cs350/exams", json=body)
+    assert r.status_code == 429 and r.json()["detail"] == "Too many requests. Try again in 60 minutes."
+    assert len(state["llm"].calls) == 1
+
+
+def test_upload_limit_covers_both_upload_routes(env, monkeypatch):
+    client, state = env
+    monkeypatch.setattr(api, "upload_limit", RateLimiter(1, 3600))
+    assert upload(client, "/courses/cs350/materials").status_code == 200
+    assert upload(client, "/courses/cs350/materials").status_code == 429
+    assert upload(client, "/courses/cs350/past-exam").status_code == 429
+    assert state["llm"].calls == []

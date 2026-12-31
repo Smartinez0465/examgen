@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import Topics from "./Topics";
 
+vi.mock("../auth", () => ({ getSession: async () => ({ email: "a@b.c", token: "tok" }) }));
+
 const LEVELS = [
   { id: "standard", label: "Standard", description: "Like the past exam" },
   { id: "hard", label: "Hard", description: "Multi-step" },
