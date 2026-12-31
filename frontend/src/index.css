@@ -69,6 +69,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn-secondary { background: #fff; color: var(--accent); }
 .btn-secondary:hover:not(:disabled) { background: var(--tint); color: var(--accent-dark); }
 button + button { margin-left: 8px; }
+.link-btn, .link-btn:hover:not(:disabled) { background: none; border: 0; padding: 4px; color: var(--accent); text-decoration: underline; }
+.link-btn:hover:not(:disabled) { color: var(--accent-dark); }
+.user { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 12px; min-width: 0; overflow-wrap: anywhere; }
 
 /* Forms */
 label { display: block; margin: 12px 0; }
@@ -140,6 +143,10 @@ pre { background: #f3efe6; border-radius: 10px; padding: 12px; overflow-x: auto;
   stroke-linejoin: round;
 }
 .cta { text-align: center; padding-bottom: 32px; }
+
+/* Login card */
+.auth { max-width: 480px; }
+.auth .actions button + button { margin-left: 0; }
 
 @media (max-width: 480px) {
   main { padding: 16px; }
