@@ -1,3 +1,5 @@
+import { getSession, signOut } from "./auth";
+
 export type Badge = "verified" | "unverified" | "rejected";
 export interface VerifySpec { language: "c" | "asm"; source: string; stdin: string; expected_stdout: string }
 export interface Question {
@@ -15,8 +17,13 @@ export interface Topic { id: string; title: string }
 export interface GradeResult { score: number; total: number; review: string[] }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  const session = await getSession();
+  const headers = new Headers(init?.headers);
+  if (session) headers.set("Authorization", `Bearer ${session.token}`);
+  const res = await fetch(`/api${path}`, { ...init, headers });
   if (!res.ok) {
+    // expired or revoked session; a failed sign-out must not hide the API's error
+    if (res.status === 401) await signOut().catch(() => {});
     let detail = `${res.status} ${res.statusText}`;
     try {
       const b = await res.json();

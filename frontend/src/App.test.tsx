@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App";
 
+vi.mock("./auth", () => ({ getSession: async () => ({ email: "a@b.c", token: "tok" }) }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 async function toReview() {
