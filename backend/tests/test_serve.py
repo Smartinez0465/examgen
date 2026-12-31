@@ -59,3 +59,14 @@ def test_csp_without_supabase_url(tmp_path, monkeypatch):
 
     r = TestClient(build_root()).get("/api/difficulties")
     assert r.headers["Content-Security-Policy"] == csp("'self'")
+
+
+def test_api_docs_are_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("STATIC_DIR", str(tmp_path))
+    monkeypatch.setitem(api.dependency_overrides, current_user, lambda: "user-a")
+    from app.serve import build_root
+
+    c = TestClient(build_root())
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        for url in (path, f"/api{path}"):
+            assert c.get(url, headers={"Authorization": "Bearer test"}).status_code == 404, url

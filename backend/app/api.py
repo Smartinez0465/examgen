@@ -22,7 +22,7 @@ from app.profile import DEFAULT_PROFILE, build_style_profile
 from app.schemas import Difficulty, Exam, StyleProfile
 from app.verify import run_verify
 
-app = FastAPI(title="ExamGen")
+app = FastAPI(title="ExamGen", docs_url=None, redoc_url=None, openapi_url=None)
 generate_limit = RateLimiter(10, 3600)
 upload_limit = RateLimiter(20, 3600)
 

@@ -49,15 +49,14 @@ Every question records the textbook section it came from (for example `3.6.8`), 
   - a check must print a value it computed;
   - if a question shows assembly, the check must run those exact instructions, linked to a C test harness.
 - **The sandbox is deliberately strict:** `--network none`, a 5-second timeout, 256 MB of memory, a read-only root filesystem, and a container that is removed after each run.
-- **Login is checked on the server.** Every API route except `GET /difficulties` needs a Supabase access token, which the backend verifies with Supabase. Courses and exams are stored under the user's id, so another user's exam id returns 404, just like a missing one. Only Supabase's publishable key is used.
 - **The LLM is replaceable.** All model calls go through `backend/app/llm.py`. It supports Anthropic, OpenAI, and any OpenAI-compatible server, including a model running locally in LM Studio. Every reply is validated against a Pydantic schema; OpenAI-compatible servers are also given the schema so they can enforce it while generating.
 - **Tests never call a real model.** The suite uses a fake LLM, so it's fast, free and deterministic.
 
 ## Security
 
-- **Login is checked on the server.** The backend verifies each access token with Supabase. Courses and exams are private to the account that made them.
-- **Usage limits.** Each account can generate 10 exams and make 20 uploads (materials or past exam) per hour; after that the API returns 429 with the number of minutes to wait. A request to the API with no bearer token is refused with 401 before its body is read (`GET /difficulties` is public).
-- **Safety headers.** The production server (`app.serve`) sends a Content-Security-Policy that only allows the app's own scripts and styles (and connections to itself and Supabase), plus `nosniff`, a referrer policy, a ban on framing and a permissions policy. API responses, including answer keys, are sent with `Cache-Control: no-store`. `/api/docs`, `/api/redoc` and `/api/openapi.json` need a bearer token like every route except `/difficulties`, so a browser visit gets 401; even with a token, the two docs pages would render blank under this policy, because they load scripts from a CDN.
+- **Login is checked on the server.** Every API route except `GET /difficulties` needs a Supabase access token, which the backend verifies with Supabase. Courses and exams are stored under the user's id, so another user's exam id returns 404, just like a missing one. Only Supabase's publishable key is used.
+- **Usage limits.** Each account can make 10 exam requests and 20 upload requests (materials or past exam) per hour; after that the API returns 429 with the number of minutes to wait. A request to the API with no bearer token is refused with 401 before its body is read (`GET /difficulties` is public).
+- **Safety headers.** The production server (`app.serve`) sends a Content-Security-Policy that only allows the app's own scripts and styles (and connections to itself and Supabase), plus `nosniff`, a referrer policy, a ban on framing and a permissions policy. API responses, including answer keys, are sent with `Cache-Control: no-store`. FastAPI's automatic docs pages and schema (`/docs`, `/redoc`, `/openapi.json`) are turned off.
 - **Sandbox.** Generated code runs in a fresh Docker container with no network, a 5-second run limit, 256 MB of memory, a read-only root filesystem, a process limit and all Linux capabilities dropped.
 - **Passwords.** At least 6 characters with a lowercase letter, an uppercase letter, a digit and a symbol. The sign-up form shows a checklist; Supabase enforces the rule once the project is set up as in `docs/DEPLOY.md`.
 - **Reporting a problem.** Open a GitHub issue saying you found a security problem, without exploit details.
@@ -130,9 +129,9 @@ python scripts/eval.py --course cs350 --runs 10 --difficulty hard --out ../docs/
 ## Tests
 
 ```bash
-cd backend && python -m pytest            # 125 tests, fake LLM and fake login, no network
+cd backend && python -m pytest            # 126 tests, fake LLM and fake login, no network
 cd backend && python -m pytest -m docker  # 10 sandbox tests (needs Docker and the sandbox image)
-cd frontend && npm test                   # 34 tests
+cd frontend && npm test                   # 35 tests
 ```
 
 On Windows, Smart App Control can block the native libraries in the backend virtual environment. Run the backend tests in the app's Docker image instead (build it first, see `docs/DEPLOY.md`), from the repo root in PowerShell:

@@ -21,6 +21,7 @@ docker build -t examgen --build-arg VITE_SUPABASE_URL="$SB_URL" \
 # without echo so it stays out of shell history and `ps`
 install -m 600 /dev/null examgen.env
 read -rs -p 'Anthropic API key: ' K && printf 'ANTHROPIC_API_KEY=%s\n' "$K" > examgen.env && unset K
+# SUPABASE_URL must be exactly the VITE_SUPABASE_URL built in above, or the CSP blocks every login
 printf 'SUPABASE_URL=%s\nSUPABASE_PUBLISHABLE_KEY=%s\n' "$SB_URL" "$SB_KEY" >> examgen.env
 docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock -v examgen-data:/data \
@@ -42,9 +43,15 @@ Add HSTS at the HTTPS proxy, so browsers stick to HTTPS (the app doesn't send it
 ```
 exams.example.com {
     header Strict-Transport-Security "max-age=31536000"
+    request_body {
+        max_size 60MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 ```
+
+`request_body` is there because the app reads a whole upload before it checks the token or its 25 MB
+per-file limit; raise it if one upload of several files needs more.
 
 In Supabase → **Authentication → Sign In / Providers → Email**, set the password rule. The sign-up form only
 shows it; Supabase is what enforces it:
@@ -80,6 +87,15 @@ fly volumes create examgen_data --size 1
 # create examgen.env as in section 1 (mode 600, key entered without echo, plus the two SUPABASE_ lines), then:
 fly secrets import < examgen.env
 fly secrets set LLM_PROVIDER=anthropic   # not a secret, fine on the command line
+# the SUPABASE_URL in examgen.env and the VITE_SUPABASE_URL below must be exactly the same URL,
+# or the CSP blocks every login
 fly deploy --build-arg VITE_SUPABASE_URL='https://<project-ref>.supabase.co' \
   --build-arg VITE_SUPABASE_PUBLISHABLE_KEY='sb_publishable_...'
+```
+
+For HSTS on Fly, add this to `fly.toml` before deploying:
+
+```toml
+[http_service.http_options.response.headers]
+  Strict-Transport-Security = "max-age=31536000"
 ```

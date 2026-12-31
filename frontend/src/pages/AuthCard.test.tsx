@@ -88,6 +88,17 @@ test("password checklist tracks each rule", () => {
   expect(button).toBeDisabled();
 });
 
+test("length rule needs 6 characters", () => {
+  render(<AuthCard mode="signup" onBack={() => {}} />);
+  const button = screen.getByRole("button", { name: "Sign up" });
+  type("Ab1!x");
+  expect(met()).toEqual(LABELS.slice(1));
+  expect(button).toBeDisabled();
+  type("Ab1!xy");
+  expect(met()).toEqual(LABELS);
+  expect(button).toBeEnabled();
+});
+
 test("symbol rule matches exactly the Supabase set", () => {
   const symbol = PASSWORD_RULES[4].test;
   for (const c of `!@#$%^&*()_+-=[]{};'\\:"|<>?,./\`~`) expect(symbol(c), c).toBe(true);

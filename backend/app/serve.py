@@ -9,7 +9,7 @@ from app.api import app as api
 
 
 def build_root() -> FastAPI:
-    root = FastAPI()
+    root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     supabase = os.environ.get("SUPABASE_URL", "")
     headers = {
         "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "

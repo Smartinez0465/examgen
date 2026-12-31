@@ -66,7 +66,7 @@ export default function AuthCard({ mode: initial, notice, onBack }: { mode: Mode
                   value={password} onChange={(e) => setPassword(e.target.value)} />
               </label>
               {signup && (
-                <ul id="password-rules" className="rules" aria-label="Password rules" aria-live="polite">
+                <ul id="password-rules" className="rules" role="list" aria-label="Password rules" aria-live="polite">
                   {PASSWORD_RULES.map(({ label, test }) => {
                     const ok = test(password);
                     return (
