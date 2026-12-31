@@ -37,12 +37,29 @@ The command above binds port 8080 to localhost only; put a reverse proxy with TL
 Caddy). Don't add HTTP basic auth at the proxy: it uses the same `Authorization` header as the app's
 login token, so the API calls would fail.
 
+Add HSTS at the HTTPS proxy, so browsers stick to HTTPS (the app doesn't send it itself). With Caddy:
+
+```
+exams.example.com {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+In Supabase → **Authentication → Sign In / Providers → Email**, set the password rule. The sign-up form only
+shows it; Supabase is what enforces it:
+
+- **Confirm email**: on
+- **Minimum password length**: 6
+- **Password requirements**: "Lowercase, uppercase letters, digits and symbols"
+
 Then, in Supabase → **Authentication → URL Configuration**, set the **Site URL** to the deployed
 address (e.g. `https://exams.example.com`) and add it to **Redirect URLs**, so the sign-up confirmation
 email links back to your app.
 
-**Warning:** anyone who can reach the app can sign up and spend your LLM key (there are no per-user
-quotas). Once your users have accounts, turn off new sign-ups in Supabase (Authentication settings), and/or
+**Warning:** anyone who can reach the app can sign up and spend your LLM key. Each account is limited to
+10 exams and 20 uploads per hour, but the number of accounts isn't capped, and the counts are kept in memory
+(one server process; they reset on restart). Once your users have accounts, turn off new sign-ups in Supabase (Authentication settings), and/or
 restrict access with a firewall / IP allowlist.
 
 ## 2. Security note

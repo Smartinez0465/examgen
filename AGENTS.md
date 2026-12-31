@@ -57,10 +57,20 @@ examgen/
   - courses and exams are stored per user id; data saved before accounts existed is not visible to any account
   - welcome page with "How it works", login card, robot logo
   - config: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (backend); `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (frontend build, Docker `--build-arg`). Publishable key only; set the Site URL and redirect URLs in Supabase (see `docs/DEPLOY.md`)
+- [x] **Security and passwords** (spec `docs/superpowers/specs/2026-12-31-security-question-types-social-design.md`, Project 1), done on branch `security-passwords`:
+  - CSP and safety headers (`backend/app/serve.py`); `/api/docs` and `/api/redoc` render blank there because of the CSP
+  - per-user limits: 10 exams and 20 uploads per hour (`backend/app/limits.py`, in memory, single process); early 401 for requests without a bearer token
+  - password checklist at sign-up; the rule is enforced by a Supabase dashboard setting (steps in `docs/DEPLOY.md`, the owner has to apply them)
+- **Dependency audit** (2026-12-30, `pip-audit` in the `examgen` image, `npm audit` in `frontend/`). Nothing was upgraded: no finding in a direct dependency had a fixed release within its major version. `npm audit --omit=dev` is clean. Re-run when fixes ship.
+  - `chromadb` 1.5.9, no fix: 2 critical, 2 high (CVE-2026-45829, -45830, -45831, -45833). All are in the Chroma HTTP server and its auth. We only use the embedded `PersistentClient`; never run or expose a Chroma server.
+  - `orjson` 3.13.0 (via chromadb), no fix: 1 critical, 2 high, 1 medium (CVE-2026-111182, -111186, -111189, -120506). Chroma's HTTP client module imports it, but indexing and search never call `loads` or `dumps` (checked by wrapping both). Upgrade as soon as a fixed release exists.
+  - `pillow` 13.0.0, no fix: 1 medium (CVE-2026-137940), only in `ImageMath`, which we don't use.
+  - `pip` 25.0.1 (base image tool): 5 medium, 1 low, fixed in 25.3 to 26.2. pip only runs while the image is built, never in the running app.
+  - frontend dev tools only, not in the shipped bundle: `tinypool` (critical, via `vitest` 3), `parse5` (high, via `jsdom` 25), `vitest`/`@vitest/mocker` (medium). Fixes need major upgrades (`vitest` 4 or 5, a newer `jsdom`); deferred.
 - Tests:
-  - backend 113: `python -m pytest`. On Steven's PC, Smart App Control blocks the native venv, so run them in Docker from the repo root (PowerShell): `docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"`
+  - backend 125: `python -m pytest`. On Steven's PC, Smart App Control blocks the native venv, so run them in Docker from the repo root (PowerShell): `docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"`
   - Docker sandbox 10: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
-  - frontend 29: `npm test` in `frontend/`
+  - frontend 34: `npm test` in `frontend/`
 - After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
 - Decisions beyond the plan: a question is `verified` only if the sandbox output matches `expected_stdout` AND the shown answer states that output as a whole number/word (sign- and decimal-safe); a program that crashes after printing is rejected; the copy check covers all uploaded text plus the past exam; dropped questions are left out of the exam (the `rejected` badge exists in the schema only).
 - [ ] **Steven's steps (need his accounts/files):**
