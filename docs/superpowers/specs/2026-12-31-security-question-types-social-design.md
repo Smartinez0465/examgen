@@ -2,10 +2,20 @@
 
 Date: 2026-12-31 · Status: approved in conversation · Builds on: `2026-12-30-accounts-welcome-design.md`
 
-There are three projects here, built in this order, each with its own plan:
-1. Security and passwords
-2. Question types
-3. Names, tags, profile pictures, sidebar, friends and sharing
+There are five projects here, built in this order, each with its own plan:
+1. Security and passwords (done, merged)
+2. Gemini as the exam-writing model
+3. Question types
+4. Names, tags, profile pictures, sidebar, friends, sharing and score history
+5. Polish of ExamGen's own styling
+
+**Addendum, 2026-12-30.** After comparing ExamGen with another public "PDF to exam" project, the owner added:
+- fill-in-the-blank and page-picture question types (Project 3),
+- a score history (Project 4),
+- Gemini as the model (Project 2),
+- a polish pass on our own styling (Project 5), rather than switching to a component kit.
+
+These are built our own way; no code from that project is used.
 
 ## Intent
 ExamGen is a portfolio project that classmates will actually use. It needs to be safe to open up to them, so it must not run up the owner's AI bill and must not expose anyone's data. It should let a student shape their own practice exam, and it should be social: students find friends, share practice exams, and choose what they reveal about their scores.
@@ -67,11 +77,29 @@ These would make it a failure even if it technically works:
 
 ---
 
-## Project 2: Question types
+## Project 2: Gemini as the exam-writing model
+
+**Why:** the free local model (Qwen 3.5 9B) works but writes weak questions slowly. Gemini's free tier should write better ones at no cost, and it can read images, which page-picture questions need.
+
+**How:**
+- ExamGen already speaks the OpenAI-style API, and Gemini offers one. Switching should be settings only: `LLM_PROVIDER=openai`, `OPENAI_BASE_URL` set to Gemini's OpenAI-compatible endpoint, `OPENAI_API_KEY` set to the owner's Gemini key, and `LLM_MODEL` set to the current free Gemini model, checked at build time.
+- **First, measure.** Run the eval on the owner's chapter 3 PDF with Gemini, have a reviewer grade the exams as was done for Qwen, and compare the two. Gemini becomes the documented default only if it wins.
+- If Gemini rejects part of the request (for example the JSON-schema format, or optional fields), fix it in `llm.py` with a test, keeping every provider working.
+- **Checked on 2026-12-30 with the owner's key:** `gemini-4-hydrogen` and `gemini-3.5-flash` both accept ExamGen's exact `json_schema` request, including an optional field, through the OpenAI-compatible endpoint with the key as a Bearer token. `gemini-2.5-flash` is retired for new users. Several models answered `503 "This model is currently experiencing high demand"`.
+- **Retry busy errors:** a 503 "high demand" or a 429 from the provider is retried up to 3 times with a growing wait (about 2, 4 and 8 seconds), then reported as today's plain "the AI service is busy" error. Tests use a fake client; they never wait for real.
+
+**Constraints:**
+- The key is the owner's. It never goes in the repo or the chat; it's set in the terminal or in the git-ignored env file.
+- Tell the owner plainly that Google may use free-tier requests (their uploaded pages) to improve its models, and that the free tier has a daily request limit.
+- The eval makes real API calls, which are free here but count against the daily limit. Say roughly how many before running it.
+
+---
+
+## Project 3: Question types
 
 **Where:** on the Topics page, a "Question types" panel beside the topic list, which moves below it on narrow screens.
 
-**The four types:** Multiple choice, True/False, Select all that apply, Open ended. Each has a checkbox; checking one shows a "How many?" text box next to it.
+**The six types:** Multiple choice, True/False, Select all that apply, Fill in the blank, Open ended, Page picture. Each has a checkbox; checking one shows a "How many?" text box next to it.
 
 **Reading the count:**
 - The box accepts digits ("10") or number words ("ten", "fifteen").
@@ -83,7 +111,7 @@ These would make it a failure even if it technically works:
 **Nothing checked:**
 - **If the student uploaded a past exam,** generate in its style, with the same number and kinds of questions as the past exam. This is the owner's call; the separate "number of questions" box goes away.
 - **If there's no past exam,** use the classic mix: 5 True/False, 10 Multiple choice, 3 Open ended.
-- **Total size:** at most 60 questions (4 types × 15). The server's limit rises from 50 to 60.
+- **Total size:** at most 60 questions across all types, even though six types × 15 could reach 90. The server's limit rises from 50 to 60. This is the builder's call: every question is at least one AI request, and 90 would use up much of a free daily Gemini limit in one exam. The panel says "60 questions at most" when the boxes add up to more, and the server rejects more than 60 with a plain message.
 
 **Question formats** (a new `format` field on `Question`, plus `choices`):
 
@@ -92,17 +120,31 @@ These would make it a failure even if it technically works:
 | `multiple_choice` | 4 options | the letter of the correct option | radio buttons | exact match |
 | `true_false` | none | "true" or "false" | True / False buttons | exact match |
 | `select_all` | 4–6 options | the set of correct letters | checkboxes | exactly the right set |
+| `fill_blank` | none | the missing word, number or short phrase | the prompt with a blank (`____`) and a short text box in its place | normalized exact match, as open ended |
 | `open_ended` | none | text | a text box | as today |
+| `page_image` | 4 options | the letter of the correct option | a picture of a textbook page above the question, then radio buttons | exact match |
+
+**Fill in the blank:**
+- The prompt contains exactly one blank, written `____`. The answer is what goes in it.
+- The best ones for ExamGen make the blank a value a program prints ("after these instructions `%rax` holds ____"). Those are verified in the sandbox like open-ended questions and can earn ✅.
+
+**Page picture:**
+- **Which pages:** pages from the uploaded materials that belong to the topics the student picked. Prefer pages with a figure, table or code listing over plain text (PyMuPDF can tell whether a page has images or drawings). Never the same page twice in one exam. If there aren't enough pages, make as many as there are and say so.
+- **The image:** the page rendered with PyMuPDF and shrunk to about 1000 pixels wide (WebP or JPEG, roughly 100–200 KB), stored in the exam as a `data:` URL, which the CSP already allows (`img-src 'self' data:`). It has alt text: "Page N of the textbook".
+- **Keeping the pages:** today the uploaded PDFs are only read and then discarded. To render pages later, the material files are kept in the student's own private course folder. A section needs to record which file it came from as well as its page.
+- **The AI sees the image:** `llm.py` gains a way to send images alongside the text, for the OpenAI-style and Anthropic providers. `FakeLLM` records the images it was given so tests can check them.
+- **A model that can't see images:** if the provider rejects images, page-picture questions fail with a clear message ("This AI model can't read images; choose other question types") instead of a vague error. The local Qwen model may be in this case.
+- **Badge:** ○ unverified, because nothing runs.
 
 **Answer checking:**
 - **Multiple choice** gets ✅ only if the sandbox output equals the text of the correct option.
-- **Open ended** is verified as today.
-- **True/False and select-all** are ○ unverified: one program run can't confirm several claims at once. Their unverified status is shown honestly.
+- **Open ended and fill in the blank** are verified as open ended is today.
+- **True/False, select-all and page picture** are ○ unverified: one program run can't confirm several claims at once, and a picture question has nothing to run. Their unverified status is shown honestly.
 - **Old exams** saved without a `format` are read as open ended.
 
 ---
 
-## Project 3: Names, tags, profile pictures, sidebar, friends and sharing
+## Project 4: Names, tags, profile pictures, sidebar, friends, sharing and score history
 
 **Profile**
 - **Name:** on first login, the student picks a display name, 1–30 characters (letters, digits, spaces, `_`, `-`). They can change it later.
@@ -121,7 +163,7 @@ These would make it a failure even if it technically works:
 - **"Add a friend" panel:** it shows the student's own `Name#TAG` with a Copy button, so they can give it to friends.
 
 **Layout after login**
-- **A left sidebar** with Home, New exam, Past exams and Friends. On narrow screens it becomes a top bar.
+- **A left sidebar** with Home, New exam, Past exams, History and Friends. On narrow screens it becomes a top bar.
 - **Home:** "Ready to start a new guide?" and a button to start a new exam.
 - **New exam:** the existing Upload → Topics → Exam → Key → Review flow.
 - **Past exams:** two lists, "My exams" and "Shared with me". Each entry shows the date, course, difficulty and question count. Shared entries also show the sharer's picture and `Name#TAG`.
@@ -141,6 +183,26 @@ These would make it a failure even if it technically works:
   - **A friend who takes it:** after their result, they choose "Share my score with Name#TAG" or "Keep it hidden" (hidden by default), and can change it later.
   - **Who sees a score:** only the people it was explicitly shared with.
 - **Unfriending:** removing a friend stops new shares between you. Exams already shared stay shared. This is the owner's call; it is the simplest rule and it's easy to understand.
+
+**Score history**
+- **The History page** lists every attempt the student has made, newest first: date and time, the exam (course and topics), difficulty, question count, and score as a percentage and as points.
+- **A line chart** above the list shows the score over time. It's an inline SVG drawn by our own code, with no chart library. It's hidden when there are fewer than 2 attempts.
+- **Opening an attempt** shows the student's own answers next to the answer key, with each question marked right or wrong and its badge.
+- **Attempts store the answers** as well as the score, so that view works later.
+- **Private:** a student sees only their own attempts. A friend's score appears only where it was shared with them, as described above, and never on the History page.
+- **Taking an exam again** adds a new attempt; nothing is overwritten.
+
+---
+
+## Project 5: Polish of ExamGen's own styling
+
+The owner chose to polish ExamGen's existing look rather than switch to a component kit like shadcn/ui on Tailwind.
+
+- **Icons:** add one small icon library (`lucide-react`) for buttons, the sidebar, badges and empty states.
+- **Components:** smoother cards and buttons, with consistent spacing, hover and focus states, and clear disabled states.
+- **Waiting:** generating an exam can take minutes. Show a loading animation with a plain message ("Writing your exam: this can take a few minutes") instead of a page that looks frozen.
+- **Dark mode:** follows the computer's setting by default, with a toggle in the top bar that's remembered in the browser.
+- **Rules:** keep the robot logo and the teal accent, keep text contrast at WCAG AA in both modes, and keep the CSP (no inline style attributes in markup, no outside fonts or scripts).
 
 ## Left to the builder
 - Exact layout, spacing and the icon artwork.
