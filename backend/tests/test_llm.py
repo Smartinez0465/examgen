@@ -1,6 +1,11 @@
+from types import SimpleNamespace
+
+import anthropic
+import httpx
+import openai
 import pytest
 
-from app.llm import FakeLLM, LLMError
+from app.llm import AnthropicLLM, BusyError, FakeLLM, LLMError, OpenAILLM, ProviderError
 from app.schemas import StyleProfile
 
 
@@ -100,3 +105,47 @@ def test_openai_sends_the_reply_schema_as_json_schema():
     assert fmt["type"] == "json_schema"
     assert fmt["json_schema"]["name"] == "StyleProfile"
     assert fmt["json_schema"]["schema"] == StyleProfile.model_json_schema()
+
+
+def _status_error(cls, status):
+    req = httpx.Request("POST", "https://example.invalid")
+    return cls("boom", response=httpx.Response(status, request=req), body=None)
+
+
+def _raising(err):
+    def create(**kw):
+        raise err
+    return SimpleNamespace(create=create)
+
+
+def _openai_raising(err):
+    return OpenAILLM(client=SimpleNamespace(chat=SimpleNamespace(completions=_raising(err))))
+
+
+def test_default_clients_retry_more(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert OpenAILLM().client.max_retries == 4
+    assert AnthropicLLM().client.max_retries == 4
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_openai_busy_becomes_busy_error(status):
+    llm = _openai_raising(_status_error(openai.APIStatusError, status))
+    with pytest.raises(BusyError):
+        llm.complete_json("s", "u", StyleProfile)
+
+
+def test_openai_auth_error_is_not_busy():
+    llm = _openai_raising(_status_error(openai.AuthenticationError, 401))
+    with pytest.raises(ProviderError) as e:
+        llm.complete_json("s", "u", StyleProfile)
+    assert not isinstance(e.value, BusyError)
+
+
+@pytest.mark.parametrize("status", [429, 529])
+def test_anthropic_busy_becomes_busy_error(status):
+    err = _status_error(anthropic.APIStatusError, status)
+    llm = AnthropicLLM(client=SimpleNamespace(beta=SimpleNamespace(messages=_raising(err))))
+    with pytest.raises(BusyError):
+        llm.complete_json("s", "u", StyleProfile)

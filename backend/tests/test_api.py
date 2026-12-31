@@ -9,7 +9,7 @@ from app import api, store
 from app.api import app, get_llm, get_verifier
 from app.auth import current_user
 from app.limits import RateLimiter
-from app.llm import FakeLLM, LLMError, ProviderError
+from app.llm import BusyError, FakeLLM, LLMError, ProviderError
 from app.schemas import Question, QuestionSlot, StyleProfile, VerifyResult, VerifySpec
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ch3_sample.pdf"
@@ -124,6 +124,18 @@ def test_provider_error_during_generation_is_502(env):
     state["llm"] = Down([])
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
     assert r.status_code == 502 and "rate limited" in r.json()["detail"]
+
+
+def test_busy_llm_returns_503(env):
+    client, state = env
+    upload(client, "/courses/cs350/materials")
+    class Busy(FakeLLM):
+        def _raw(self, system, user, schema):
+            raise BusyError("x")
+    state["llm"] = Busy([])
+    r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
+    assert r.status_code == 503
+    assert r.json()["detail"] == "The AI service is busy. Try again in a minute."
 
 
 def test_empty_results_are_errors(env):

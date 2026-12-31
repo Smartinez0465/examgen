@@ -17,6 +17,14 @@ class ProviderError(LLMError):
     """The provider itself failed (auth, rate limit, network): retrying with a new prompt won't help."""
 
 
+class BusyError(ProviderError):
+    """Still rate limited or overloaded after the SDK's own retries: trying again later should work."""
+
+
+BUSY_STATUS = {429, 503, 529}
+MAX_RETRIES = 4   # the SDKs back off exponentially between tries
+
+
 class LLM(Protocol):
     def complete_json(self, system: str, user: str, schema: type[T]) -> T: ...
 
@@ -66,7 +74,7 @@ class AnthropicLLM(BaseLLM):
     def __init__(self, *, client=None):   # client: test seam, skips the real SDK client
         import anthropic
 
-        self.client = client or anthropic.Anthropic()
+        self.client = client or anthropic.Anthropic(max_retries=MAX_RETRIES)
         self.model = os.environ.get("LLM_MODEL", "claude-opus-5-5")
 
     def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str:
@@ -79,6 +87,9 @@ class AnthropicLLM(BaseLLM):
                 output_config={"effort": "medium"},
                 system=system, messages=[{"role": "user", "content": user}],
             )
+        except anthropic.APIStatusError as e:
+            cls = BusyError if e.status_code in BUSY_STATUS else ProviderError
+            raise cls(f"Anthropic API error: {e}") from e
         except anthropic.APIError as e:   # status, auth, rate limit and connection errors
             raise ProviderError(f"Anthropic API error: {e}") from e
         if resp.stop_reason == "refusal":
@@ -92,7 +103,7 @@ class OpenAILLM(BaseLLM):
     def __init__(self, *, client=None):   # client: test seam, skips the real SDK client
         import openai
 
-        self.client = client or openai.OpenAI()
+        self.client = client or openai.OpenAI(max_retries=MAX_RETRIES)
         self.model = os.environ.get("LLM_MODEL", "gpt-5")
 
     def _raw(self, system: str, user: str, schema: type[BaseModel]) -> str:
@@ -107,6 +118,9 @@ class OpenAILLM(BaseLLM):
                 response_format={"type": "json_schema", "json_schema": {
                     "name": schema.__name__, "schema": schema.model_json_schema()}},
             )
+        except openai.APIStatusError as e:
+            cls = BusyError if e.status_code in BUSY_STATUS else ProviderError
+            raise cls(f"OpenAI API error: {e}") from e
         except openai.OpenAIError as e:
             raise ProviderError(f"OpenAI API error: {e}") from e
         return resp.choices[0].message.content or ""

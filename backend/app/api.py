@@ -17,7 +17,7 @@ from app.auth import current_user
 from app.generate import LEVELS, generate_exam
 from app.ingest import extract_sections, extract_text
 from app.limits import RateLimiter
-from app.llm import LLMError, get_llm
+from app.llm import BusyError, LLMError, get_llm
 from app.profile import DEFAULT_PROFILE, build_style_profile
 from app.schemas import Difficulty, Exam, StyleProfile
 from app.verify import run_verify
@@ -48,6 +48,8 @@ def _limit_upload(user: str = Depends(current_user)):
 @app.exception_handler(LLMError)
 def _llm_error(request: Request, e: LLMError):
     # also covers get_llm() failing as a dependency, which runs before any route code
+    if isinstance(e, BusyError):
+        return JSONResponse(status_code=503, content={"detail": "The AI service is busy. Try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": f"LLM error: {e}"})
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # per file
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
