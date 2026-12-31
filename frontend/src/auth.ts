@@ -22,7 +22,7 @@ export async function signIn(email: string, password: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  const { error } = await auth().signOut();
+  const { error } = await auth().signOut({ scope: "local" }); // other devices stay logged in
   if (error) throw error;
 }
 
