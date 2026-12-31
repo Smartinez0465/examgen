@@ -1,3 +1,5 @@
+import Brand from "../Brand";
+
 // Each step: title, one sentence, and a 24x24 line-icon path (drawn inline, no icon library).
 const STEPS = [
   {
@@ -26,7 +28,7 @@ export default function Welcome({ onSignUp, onLogIn }: { onSignUp: () => void; o
   return (
     <>
       <header className="topbar">
-        <span className="brand"><img src="/robot.svg" alt="ExamGen robot logo" width={36} height={36} /> ExamGen</span>
+        <Brand />
         <button className="btn btn-secondary" onClick={onLogIn}>Log in</button>
       </header>
       <main className="welcome">

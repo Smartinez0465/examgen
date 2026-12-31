@@ -6,7 +6,8 @@ The sandbox runs generated C through the host's Docker daemon, so the host needs
 
 Logins use Supabase. From the dashboard (**Project Settings → API keys**) you need the project URL and
 the **publishable** key (never a secret or service-role key). Both are public: the build compiles them into
-the frontend, and the server needs them at runtime too.
+the frontend, and the server needs them at runtime too. Building without the two `--build-arg` values still
+succeeds, but login fails (the sign-up card shows "supabaseUrl is required.").
 
 ```bash
 # install Docker, then:

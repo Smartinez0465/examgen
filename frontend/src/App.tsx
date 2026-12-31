@@ -7,6 +7,7 @@ import Key from "./pages/Key";
 import Review from "./pages/Review";
 import Welcome from "./pages/Welcome";
 import AuthCard from "./pages/AuthCard";
+import Brand from "./Brand";
 import { getSession, onAuthChange, signOut, type Session } from "./auth";
 
 type Step = "upload" | "topics" | "exam" | "key" | "review";
@@ -62,7 +63,7 @@ export default function App() {
   return (
     <>
       <header className="topbar">
-        <span className="brand"><img src="/robot.svg" alt="ExamGen robot logo" width={36} height={36} /> ExamGen</span>
+        <Brand />
         <span className="user">
           {session.email}
           <button className="btn btn-secondary" onClick={logOut}>Log out</button>

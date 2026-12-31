@@ -83,7 +83,7 @@ You need Python 3.12+, Node 20+, Docker, [Tesseract OCR](https://github.com/tess
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | frontend (build time) | same publishable key |
 
 - Find them in the Supabase dashboard under **Project Settings → API keys** (the project URL is also shown by the **Connect** button). Use the **publishable** key only, never a secret or service-role key.
-- In **Authentication → URL Configuration**, set the **Site URL** to the address the app is served from and add it to **Redirect URLs** (locally `http://localhost:5173`). The sign-up confirmation email links back there.
+- In **Authentication → URL Configuration**, set the **Site URL** to the address the app is served from and add it to **Redirect URLs** (locally `http://localhost:5173` for `npm run dev` and `http://localhost:8090` for Docker). The sign-up confirmation email links back there.
 - For local development, put the two `VITE_` lines in `frontend/.env.local` (git-ignored) and set the two backend variables in the backend terminal. Without them the login cannot work.
 
 ### Run

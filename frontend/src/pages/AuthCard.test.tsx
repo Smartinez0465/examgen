@@ -45,3 +45,8 @@ test("Back calls onBack", () => {
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(onBack).toHaveBeenCalled();
 });
+
+test("shows the brand top bar", () => {
+  render(<AuthCard mode="login" onBack={() => {}} />);
+  expect(screen.getByRole("img", { name: "ExamGen robot logo" })).toBeInTheDocument();
+});
