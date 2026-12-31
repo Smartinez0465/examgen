@@ -111,7 +111,16 @@ test("session ended message", async () => {
 
 test("the next account does not see the previous account's screen", async () => {
   await toReview();
-  act(() => authChange(null));
-  act(() => authChange({ email: "z@b.c", token: "t2" }));
+  act(() => authChange({ email: "z@b.c", token: "t2" })); // direct switch, no logged-out step in between
   expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
+});
+
+test("a log out that fails after signing out leaves no error for the next login", async () => {
+  // auth-js removes the session first, then returns the revoke request's error
+  vi.mocked(signOut).mockImplementation(async () => { authChange(null); throw new Error("Failed to fetch"); });
+  await signedIn();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Log out" })); });
+  expect(screen.getByRole("heading", { name: welcome })).toBeInTheDocument();
+  act(() => authChange({ email: "z@b.c", token: "t2" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

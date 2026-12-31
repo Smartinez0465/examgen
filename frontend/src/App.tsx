@@ -48,7 +48,8 @@ export default function App() {
       await signOut();
     } catch (e) {
       loggingOut.current = false;
-      setLogoutError((e as Error).message);
+      // auth-js may sign out before failing; an error then would surface after the next login
+      if (wasIn.current) setLogoutError((e as Error).message);
     }
   }
 
