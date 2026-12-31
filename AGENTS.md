@@ -58,7 +58,7 @@ examgen/
   - welcome page with "How it works", login card, robot logo
   - config: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (backend); `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (frontend build, Docker `--build-arg`). Publishable key only; set the Site URL and redirect URLs in Supabase (see `docs/DEPLOY.md`)
 - [x] **Security and passwords** (spec `docs/superpowers/specs/2026-12-31-security-question-types-social-design.md`, Project 1), done on branch `security-passwords`:
-  - CSP and safety headers (`backend/app/serve.py`); `/api/docs` and `/api/redoc` render blank there because of the CSP
+  - CSP and safety headers (`backend/app/serve.py`); `/api/docs`, `/api/redoc` and `/api/openapi.json` need a bearer token (a browser gets 401), and even with one the docs pages would render blank under the CSP (CDN scripts)
   - per-user limits: 10 exams and 20 uploads per hour (`backend/app/limits.py`, in memory, single process); early 401 for requests without a bearer token
   - password checklist at sign-up; the rule is enforced by a Supabase dashboard setting (steps in `docs/DEPLOY.md`, the owner has to apply them)
 - **Dependency audit** (2026-12-30, `pip-audit` in the `examgen` image, `npm audit` in `frontend/`). Nothing was upgraded: no finding in a direct dependency had a fixed release within its major version. `npm audit --omit=dev` is clean. Re-run when fixes ship.
