@@ -8,5 +8,5 @@ export default defineConfig({
       "/api": { target: "http://127.0.0.1:8000", rewrite: (p) => p.replace(/^\/api/, "") },
     },
   },
-  test: { environment: "jsdom", setupFiles: "./src/setupTests.ts" },
+  test: { environment: "jsdom", setupFiles: "./src/setupTests.ts", css: true },
 });

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import Key from "./Key";
+import "../index.css";
 import type { Exam, Question } from "../api";
 
 const q = (id: string, badge: Question["badge"]): Question => ({
