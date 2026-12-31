@@ -81,9 +81,9 @@ Gemini 3.6 Flash, on Google's free tier, did much better on quality in a very sm
 
 | | Qwen3.5 9B (local) | Gemini 3.6 Flash (free tier) |
 |---|---|---|
-| Review: good questions | 3–5 of every 8–9 kept fully correct | 5 of 5 usable |
+| Review: fully correct questions | 3–5 of every 8–9 kept | 5 of 5 kept, all fully correct |
 
-In the Gemini exam, 4 questions were verified (all 4 keys correct), 1 was conceptual and marked unverified, and none were dropped. Of 4 planned exams, the other 3 failed: one because Google's servers were busy (503) and two on the daily limit (429). The limit is shared by everyone using a deployment, and a classic 18-question exam needs more than 20 requests, so the free tier can't finish even one a day. Details are in [`docs/eval/gemini-review.md`](docs/eval/gemini-review.md) and [`docs/eval/gemini-3.6-flash.md`](docs/eval/gemini-3.6-flash.md). Claude has not been measured yet.
+In the Gemini exam, 4 questions were verified (all 4 keys correct), 1 was conceptual and marked unverified, and none were dropped. Of 4 planned exams, the other 3 failed: one because Google's servers were busy (503) and two on the daily limit (429). The limit is shared by everyone using a deployment, and an 18-question exam needs at least 18 requests, more when a question is regenerated, so the free tier can't support even one student a day. The Gemini review was graded by a Claude session. Details are in [`docs/eval/gemini-review.md`](docs/eval/gemini-review.md) and [`docs/eval/gemini-3.6-flash.md`](docs/eval/gemini-3.6-flash.md). Claude has not been measured yet.
 
 ## Running it locally
 
@@ -140,7 +140,7 @@ python scripts/eval.py --course cs350 --runs 10 --difficulty hard --out ../docs/
 ## Tests
 
 ```bash
-cd backend && python -m pytest            # 126 tests, fake LLM and fake login, no network
+cd backend && python -m pytest            # 133 tests, fake LLM and fake login, no network
 cd backend && python -m pytest -m docker  # 10 sandbox tests (needs Docker and the sandbox image)
 cd frontend && npm test                   # 35 tests
 ```

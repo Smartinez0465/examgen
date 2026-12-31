@@ -135,7 +135,7 @@ def test_busy_llm_returns_503(env):
     state["llm"] = Busy([])
     r = client.post("/courses/cs350/exams", json={"topic_ids": ["3.6.8"], "num_questions": 1})
     assert r.status_code == 503
-    assert r.json()["detail"] == "The AI service is busy. Try again in a minute."
+    assert r.json()["detail"] == "The AI service is busy or has reached its usage limit. Try again later."
 
 
 def test_empty_results_are_errors(env):

@@ -1,5 +1,6 @@
 """HTTP routes. Each user's data is private: exams live in DATA_DIR/exams/<user>/<id>.json,
 profiles in DATA_DIR/courses/<user>/<course>/profile.json."""
+import logging
 import re
 import tempfile
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from app.profile import DEFAULT_PROFILE, build_style_profile
 from app.schemas import Difficulty, Exam, StyleProfile
 from app.verify import run_verify
 
+log = logging.getLogger(__name__)
 app = FastAPI(title="ExamGen", docs_url=None, redoc_url=None, openapi_url=None)
 generate_limit = RateLimiter(10, 3600)
 upload_limit = RateLimiter(20, 3600)
@@ -49,7 +51,8 @@ def _limit_upload(user: str = Depends(current_user)):
 def _llm_error(request: Request, e: LLMError):
     # also covers get_llm() failing as a dependency, which runs before any route code
     if isinstance(e, BusyError):
-        return JSONResponse(status_code=503, content={"detail": "The AI service is busy. Try again in a minute."})
+        log.warning("LLM busy: %s", e)
+        return JSONResponse(status_code=503, content={"detail": "The AI service is busy or has reached its usage limit. Try again later."})
     return JSONResponse(status_code=502, content={"detail": f"LLM error: {e}"})
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # per file
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

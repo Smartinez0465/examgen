@@ -61,11 +61,11 @@ examgen/
   - CSP and safety headers (`backend/app/serve.py`); FastAPI's automatic docs pages and schema (`/docs`, `/redoc`, `/openapi.json`) are turned off
   - per-user limits: 10 exams and 20 uploads per hour (`backend/app/limits.py`, in memory, single process); early 401 for requests without a bearer token
   - password checklist at sign-up; the rule is enforced by a Supabase dashboard setting (steps in `docs/DEPLOY.md`, the owner has to apply them)
-- [x] **Gemini supported and measured** (same spec, Project 2), done on branch `gemini`:
+- [x] **Gemini supported, measured on one exam** (same spec, Project 2), done on branch `gemini`:
   - no new provider class: `OpenAILLM` against Google's OpenAI-compatible endpoint (settings in the README model table)
-  - busy errors (429, 503, 529) are retried by the SDK clients (`max_retries=4`); if they still fail, the API answers 503 "The AI service is busy. Try again in a minute." Other provider failures, including a bad key, stay 502 "LLM error: ..."
-  - results (`docs/eval/gemini-review.md`, `docs/eval/gemini-3.6-flash.md`): Gemini 3.6 Flash gave 5 of 5 usable questions, 4 of 4 runnable ones verified and correct, but that is one 5-question exam (3 of 4 planned runs failed: one 503, two 429). `gemini-4-hydrogen` produced no results before using up its daily quota
-  - the local site still runs the local Qwen model through LM Studio. Gemini Flash is much better in quality, but the free tier's 20 requests per model per day (shared by every student of a deployment) can't finish one classic 18-question exam. Choosing the default is the owner's open decision; no default was changed in code
+  - busy errors (429, 503, 529) are retried by the SDK clients (`max_retries=4`); if they still fail, the API answers 503 "The AI service is busy or has reached its usage limit. Try again later." Other provider failures, including a bad key, stay 502 "LLM error: ..."
+  - results (`docs/eval/gemini-review.md`, `docs/eval/gemini-3.6-flash.md`): Gemini 3.6 Flash gave 5 of 5 kept questions fully correct, 4 of 4 runnable ones verified and correct, but that is one 5-question exam (3 of 4 planned runs failed: one 503, two 429). `gemini-4-hydrogen` produced no results before using up its daily quota
+  - the local site still runs the local Qwen model through LM Studio. Gemini Flash is much better in quality, but the free tier's 20 requests per model per day (shared by every student of a deployment) can't support even one student a day: an 18-question exam needs at least 18 requests, more when a question is regenerated. Choosing the default is the owner's open decision; no default was changed in code
 - **Dependency audit** (2026-12-30, `pip-audit` in the `examgen` image, `npm audit` in `frontend/`). Nothing was upgraded. No finding had a fix we could take without a major upgrade, except `pip`, deferred as build-only. Python dependencies are unpinned, so a rebuilt image can resolve other versions; re-run the audit after rebuilding. `npm audit --omit=dev` is clean. Re-run when fixes ship.
   - `chromadb` 1.5.9, no fix: 2 critical, 2 high (CVE-2026-45829, -45830, -45831, -45833). All are in the Chroma HTTP server and its auth. We only use the embedded `PersistentClient`; never run or expose a Chroma server.
   - `orjson` 3.13.0 (via chromadb), no fix: 1 critical, 2 high, 1 medium (CVE-2026-111182, -111186, -111189, -120506). Chroma's HTTP client module imports it, but indexing and search never call `loads` or `dumps` (checked by wrapping both). Upgrade as soon as a fixed release exists.
@@ -73,7 +73,7 @@ examgen/
   - `pip` 25.0.1 (base image tool): 5 medium, 1 low, fixed in 25.3 to 26.2. pip only runs while the image is built, never in the running app.
   - frontend dev tools only, not in the shipped bundle: `tinypool` (critical, via `vitest` 3), `parse5` (high, via `jsdom` 25), `vitest`/`@vitest/mocker` (medium). Fixes need major upgrades (`vitest` 4 or 5, a newer `jsdom`); deferred.
 - Tests:
-  - backend 126: `python -m pytest`. On Steven's PC, Smart App Control blocks the native venv, so run them in Docker from the repo root (PowerShell): `docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"`
+  - backend 133: `python -m pytest`. On Steven's PC, Smart App Control blocks the native venv, so run them in Docker from the repo root (PowerShell): `docker run --rm -v "${PWD}/backend:/src" -w /src examgen sh -c "pip install -q pytest httpx && python -m pytest -q -p no:cacheprovider"`
   - Docker sandbox 10: `python -m pytest -m docker` (needs `docker build -t examgen-sandbox backend/sandbox`)
   - frontend 35: `npm test` in `frontend/`
 - After pulling these changes, delete `backend/data/` once. It holds chunks indexed under the old ingest rule, which upserts never remove.
@@ -89,7 +89,7 @@ examgen/
   - Run: start LM Studio's server (`lms server start`; it loads the model on first request), then in the backend terminal:
     `$env:LLM_PROVIDER="openai"; $env:OPENAI_BASE_URL="http://localhost:1234/v1"; $env:OPENAI_API_KEY="local"; $env:LLM_MODEL="qwen/qwen3.5-9b"`
   - `OpenAILLM` now sends `response_format` as `json_schema` with the reply's schema (LM Studio rejects `json_object`, and uses the schema to constrain output).
-  - Result: works end to end, but slow (~15-19 min per 5-question exam, ~5-10k thinking tokens per question) and weak: a Claude grader judged 3-5 of every 8-9 kept questions fully good. Gemma 4 12B tied on quality at 2.7x slower. Good for free testing; not for the resume eval numbers.
+  - Result: works end to end, but slow (~15-19 min per 5-question exam, ~5-10k thinking tokens per question) and weak: a Claude grader judged 3-5 of every 8-9 kept questions fully correct. Gemma 4 12B tied on quality at 2.7x slower. Good for free testing; not for the resume eval numbers.
   - Tightened checking for every model: a verify program must print a computed value (printf conversion), not fixed text; a question that shows x86 instructions (on their own lines or inline) must be checked by an `asm` program containing them; the prompt shows one worked `asm` check (`ASM_EXAMPLE`). `eval.py --save` writes the exams for inspection.
   - Known: the 12-word copy check misses copies of OCR'd text (Gemma copied Practice Problem 3.35); layout questions are usually wrong and unverifiable.
 - Known gap: Steven's ch.3 PDF ends at book p.277, so sections 3.10.3–3.10.4 (stack protector/canary, needed for one past-exam question) are missing until he adds those pages.
