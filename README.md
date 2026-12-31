@@ -75,7 +75,15 @@ Harder levels change what the question tests, not the rules for checking it.
 
 The `scripts/eval.py` harness generates exams and reports the share of questions verified, unverified and dropped. With a free local model (Qwen3.5 9B in LM Studio, on a 12 GB consumer GPU), the pipeline works end to end. A 5-question exam takes about 15–19 minutes. An independent model-graded review found 3–5 of every 8–9 kept questions fully correct.
 
-The checks above came out of that review. When they were replayed on the earlier output, they rejected both wrong answer keys that had previously been marked verified. Results with hosted models (Claude, Gemini) are next.
+The checks above came out of that review. When they were replayed on the earlier output, they rejected both wrong answer keys that had previously been marked verified.
+
+Gemini 3.6 Flash, on Google's free tier, did much better on quality in a very small sample: **one exam of 5 questions**, at standard difficulty. Treat it as promising, not measured.
+
+| | Qwen3.5 9B (local) | Gemini 3.6 Flash (free tier) |
+|---|---|---|
+| Review: good questions | 3–5 of every 8–9 kept fully correct | 5 of 5 usable |
+
+In the Gemini exam, 4 questions were verified (all 4 keys correct), 1 was conceptual and marked unverified, and none were dropped. Of 4 planned exams, the other 3 failed: one because Google's servers were busy (503) and two on the daily limit (429). The limit is shared by everyone using a deployment, and a classic 18-question exam needs more than 20 requests, so the free tier can't finish even one a day. Details are in [`docs/eval/gemini-review.md`](docs/eval/gemini-review.md) and [`docs/eval/gemini-3.6-flash.md`](docs/eval/gemini-3.6-flash.md). Claude has not been measured yet.
 
 ## Running it locally
 
@@ -118,6 +126,9 @@ Choosing a model:
 | Anthropic (default) | `ANTHROPIC_API_KEY`, optional `LLM_MODEL` (default `claude-opus-5-5`) |
 | OpenAI | `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, `LLM_MODEL` |
 | Local model (LM Studio, free) | `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=http://localhost:1234/v1`, `OPENAI_API_KEY=local`, `LLM_MODEL=qwen/qwen3.5-9b` |
+| Google Gemini (free tier) | `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `OPENAI_API_KEY=<your Gemini key>`, `LLM_MODEL=gemini-3.6-flash` |
+
+Gemini's free tier allows 20 requests per model per day (per project, reset at midnight Pacific time), and Google may use free-tier requests, including your uploaded pages, to improve its models. `gemini-4-hydrogen` also works with these settings, but it is slower and has the same daily limit. Using Gemini does not change verification: the `verified` badge still comes only from running code in the sandbox.
 
 To run the evaluation:
 

@@ -41,7 +41,7 @@ examgen/
 - **Steven is learning while building.** When you write or change code, explain how it works and why: the concepts, not just the diff. Thorough explanations with worked reasoning beat short summaries. Prefer walking him through a step over silently doing it all.
 - His setup: VS Code, terminal inside the editor, `.venv` in `backend/`.
 
-## Current status (2026-12-30)
+## Current status (2026-12-31)
 - [x] Design approved, plan written.
 - [x] **Tasks 1–10 implemented**, each reviewed, plus a whole-branch review and fix wave.
 - [x] **Refinement plan** (`docs/2026-12-18-refinement-plan.md`) done and merged to `master`:
@@ -61,6 +61,11 @@ examgen/
   - CSP and safety headers (`backend/app/serve.py`); FastAPI's automatic docs pages and schema (`/docs`, `/redoc`, `/openapi.json`) are turned off
   - per-user limits: 10 exams and 20 uploads per hour (`backend/app/limits.py`, in memory, single process); early 401 for requests without a bearer token
   - password checklist at sign-up; the rule is enforced by a Supabase dashboard setting (steps in `docs/DEPLOY.md`, the owner has to apply them)
+- [x] **Gemini supported and measured** (same spec, Project 2), done on branch `gemini`:
+  - no new provider class: `OpenAILLM` against Google's OpenAI-compatible endpoint (settings in the README model table)
+  - busy errors (429, 503, 529) are retried by the SDK clients (`max_retries=4`); if they still fail, the API answers 503 "The AI service is busy. Try again in a minute." Other provider failures, including a bad key, stay 502 "LLM error: ..."
+  - results (`docs/eval/gemini-review.md`, `docs/eval/gemini-3.6-flash.md`): Gemini 3.6 Flash gave 5 of 5 usable questions, 4 of 4 runnable ones verified and correct, but that is one 5-question exam (3 of 4 planned runs failed: one 503, two 429). `gemini-4-hydrogen` produced no results before using up its daily quota
+  - the local site still runs the local Qwen model through LM Studio. Gemini Flash is much better in quality, but the free tier's 20 requests per model per day (shared by every student of a deployment) can't finish one classic 18-question exam. Choosing the default is the owner's open decision; no default was changed in code
 - **Dependency audit** (2026-12-30, `pip-audit` in the `examgen` image, `npm audit` in `frontend/`). Nothing was upgraded. No finding had a fix we could take without a major upgrade, except `pip`, deferred as build-only. Python dependencies are unpinned, so a rebuilt image can resolve other versions; re-run the audit after rebuilding. `npm audit --omit=dev` is clean. Re-run when fixes ship.
   - `chromadb` 1.5.9, no fix: 2 critical, 2 high (CVE-2026-45829, -45830, -45831, -45833). All are in the Chroma HTTP server and its auth. We only use the embedded `PersistentClient`; never run or expose a Chroma server.
   - `orjson` 3.13.0 (via chromadb), no fix: 1 critical, 2 high, 1 medium (CVE-2026-111182, -111186, -111189, -120506). Chroma's HTTP client module imports it, but indexing and search never call `loads` or `dumps` (checked by wrapping both). Upgrade as soon as a fixed release exists.
